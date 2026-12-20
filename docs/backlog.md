@@ -1,0 +1,19 @@
+# Backlog
+
+## Next
+- Import Filipe's old notes as history (needs the notes; write a one-off parser and import through the API).
+- Warm-up sets: mark a set as warm-up so it never counts for records or volume.
+- Supersets: group two exercises and alternate, with one rest timer.
+- Edit or archive exercises (rename, change muscle, hide unused seeds).
+
+## Later
+- In-app restore from `gym-snapshot.db` (today it needs host access).
+- HTTPS via Tailscale Serve, then a service worker for full offline use and faster cold start.
+- Body weight log and chart.
+- Weekly volume per muscle group.
+- Expose "last workout" and "workouts this week" as HA sensors (for a dashboard tile or a reminder automation).
+- Reorder exercises inside a workout.
+
+## Done
+- 0.2.0: outbox, bodyweight records, plate calculator, notes, consistent backups, migrations, e2e in CI.
+- 0.1.0: first version.

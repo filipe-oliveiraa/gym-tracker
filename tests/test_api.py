@@ -80,3 +80,37 @@ def test_routine_start_and_empty_finish(client):
 def test_validation(client):
     assert client.post("/api/workouts", json={"user": "Mallory"}).status_code == 400
     assert client.post("/api/exercises", json={"name": "bench press"}).json()["name"] == "Bench Press"
+
+
+def test_bodyweight_rep_records(client):
+    pull = ex_id(client, "Pull-up")
+    _, r = log(client, "Filipe", pull, [(0, 8)])
+    assert r["prs"] == []
+    _, r = log(client, "Filipe", pull, [(0, 10)])
+    assert r["prs"] == ["reps"]
+    _, r = log(client, "Filipe", pull, [(10, 5)])  # first weighted set is not a record
+    assert r["prs"] == []
+    st = client.get(f"/api/exercises/{pull}/stats", params={"user": "Filipe"}).json()
+    assert st["prs"]["reps"]["value"] == 10 and st["prs"]["weight"]["value"] == 10
+    assert st["sessions"][1]["best_reps"] == 10
+    rec = client.get("/api/summary", params={"user": "Filipe"}).json()["recent_prs"]
+    assert any(p["kind"] == "reps" and p["value"] == 10 for p in rec)
+
+
+def test_notes_saved(client):
+    w = client.post("/api/workouts", json={"user": "Sofia"}).json()
+    r = client.patch(f"/api/workouts/{w['id']}", json={"notes": "Shoulder felt tight"}).json()
+    assert r["notes"] == "Shoulder felt tight"
+
+
+def test_migrations_and_backup_snapshot(client, tmp_path):
+    import sqlite3
+
+    from app import backup, db
+    bench = ex_id(client, "Bench Press")
+    log(client, "Filipe", bench, [(60, 5)])
+    conn = sqlite3.connect(tmp_path / "gym.db")
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.MIGRATIONS[-1][0]
+    assert backup.main() == 0
+    snap = sqlite3.connect(tmp_path / "gym-snapshot.db")
+    assert snap.execute("SELECT COUNT(*) FROM sets WHERE done = 1").fetchone()[0] == 1

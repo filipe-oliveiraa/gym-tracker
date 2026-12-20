@@ -1,4 +1,14 @@
 # Changelog
 
+## 0.2.0
+- Sets ticked without a connection are kept on the phone and sent when it comes back (badge shows what is waiting).
+- Bodyweight exercises (pull-ups, dips...) get a most-reps record and rep charts; "BW" instead of 0 kg.
+- Plate calculator on barbell exercises (20, 15 or 10 kg bar; competition plate colours).
+- Workout notes.
+- Consistent backups: a SQLite snapshot is written before every Home Assistant backup; WAL files are excluded.
+- Versioned database migrations.
+- Fix: finishing a workout now shows the saved workout instead of staying in edit mode.
+- CI: end-to-end test in a headless phone browser before every release.
+
 ## 0.1.0
 - First version: log sets (pre-filled from last session), rest timer, records (heaviest, estimated 1RM), routines, history, progress charts, CSV export. Profiles for Filipe and Sofia.

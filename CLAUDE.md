@@ -1,13 +1,42 @@
-# Agent notes: gym-tracker
+# Agent playbook: gym-tracker
 
-Owner Filipe (chat in European Portuguese, direct answers, no em dashes in docs or UI). UI text is English, sentence case.
-Users: Filipe and Sofia, on iPhones, opened as a home-screen web app over Tailscale.
+Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running on Filipe's Raspberry Pi 5. Read `docs/architecture.md` and `docs/decisions.md` before changing anything; `docs/features.md` is the user-facing truth.
 
-Rules:
-- Keep it dependency-light: no frontend framework, no CDN, no build step. Relative URLs only (must work under HA ingress).
-- Every API change gets a test in `tests/test_api.py`. Run `pytest -q`, `ruff check gym tests`, `node --check gym/app/static/app.js`.
-- A release is a version bump in `gym/config.yaml` plus a CHANGELOG line. Without the bump nothing is published.
-- Never commit data (`*.db`). Data lives only in the add-on's `/data` on the Pi.
-- Schema changes must be additive (`ALTER TABLE ... ADD COLUMN` guarded in `db.connect`); the DB on the Pi holds real history.
-- Design tokens are in `style.css` (bumper-plate colours: blue act, green done, yellow record, red destructive). Touch targets 44 px minimum.
-- Home Assistant side (install, ports, backups) is documented in the `ha-config` repo, `docs/architecture.md`.
+## 1. Assume this
+- **Owner**: Filipe, Cloud/DevOps engineer. Chat in European Portuguese, direct and honest, technical depth welcome. No em dashes anywhere (docs, UI, commits).
+- **Users**: Filipe and Sofia on iPhones, in the gym (Wi-Fi), one hand, between sets. Speed and big targets beat features. UI text in English, sentence case, plain verbs.
+- **Data is real**: the SQLite file on the Pi holds their training history. It is not in git and there is no staging copy.
+- **You probably run in a Claude cloud session**: you can push to this repo and read Actions runs/logs through the GitHub API proxy (`curl https://api.github.com/repos/filipe-oliveiraa/gym-tracker/...`, logs at `/actions/jobs/<id>/logs`). You cannot install or update the add-on on the Pi, change package visibility or read secrets.
+- The Home Assistant side (ports, Tailscale, backups, the rest of the house) lives in the `filipe-oliveiraa/ha-config` repo; its `docs/architecture.md` has a "Gym Tracker" section. Update it when install, port or data location changes.
+
+## 2. Procedure: change something
+1. Read the relevant doc and code. Ask Filipe only if intent is unclear; otherwise act.
+2. Edit. Keep the frontend vanilla (no framework, CDN or build step) and URLs relative (ingress serves the app under a sub-path).
+3. API change: add or update a test in `tests/test_api.py`. UI flow change: update `tests/e2e.py` if the main workout flow is affected.
+4. Schema change: append a `(version, sql)` to `MIGRATIONS` in `gym/app/db.py`. Additive only (new tables, columns with defaults, indexes). Never rewrite or drop data. Test it with a DB created by the previous version.
+5. Run all checks:
+   ```
+   ruff check gym tests && node --check gym/app/static/app.js && pytest -q && python tests/e2e.py
+   ```
+   (In the cloud session add `--chrome /usr/bin/google-chrome` to e2e if Playwright's browser is missing.)
+6. Look at the result: run the app (`cd gym && DATA_DIR=/tmp/gym python -m uvicorn app.main:app --port 8099`) and screenshot it at 390x844 (`tests/e2e.py --shots DIR` does it). Check the screenshots, do not ship blind.
+7. Update docs in the same commit: `docs/features.md` for anything a user notices, `docs/decisions.md` for a choice made or reversed, `docs/backlog.md` (add new ideas, move done items), `docs/architecture.md` for structure, data or CI.
+8. Release: bump `version` in `gym/config.yaml` (semver: patch = fix, minor = feature) and add a CHANGELOG entry (HA shows it). Without the bump CI tests but publishes nothing.
+9. Push to `main` (small, safe) or a branch + PR (risky: schema, data handling). Watch CI until green: `test`, `e2e`, `publish`. Red means read the log, fix, push again.
+10. Tell Filipe what changed, the new version, and that HA will show "Update" on the add-on. Say what to try on the phone.
+
+## 3. Rules
+- Every set write must be safe to repeat (the outbox re-sends PATCHes): keep set updates idempotent.
+- Touch targets at least 44 px; inputs use `inputmode` for numeric keypads; accept "," as decimal separator.
+- Colours only from the tokens in `style.css` (plate colours: blue act, green done, yellow record, red destructive).
+- Never commit data files (`*.db`), screenshots with real data, or tokens.
+- Do not add auth, accounts or cloud services without asking: the network boundary is Tailscale + HA login (ingress).
+- Keep `gym/config.yaml` minimal: the add-on linter rejects keys that only restate defaults.
+
+## 4. Gotchas
+- `location.hash` set to the current hash does not fire `hashchange`: call `route()` directly.
+- iOS Safari only gives a decimal keypad with `inputmode="decimal"`, and it shows a comma in PT locale.
+- No service worker: it requires HTTPS and the app is served over HTTP on the tailnet.
+- GHCR packages are created private on first push; Filipe made `gym-tracker-aarch64` public once. A new image name would need the same.
+- Supervisor caches images by version: pushing a changed image under the same version does nothing on the Pi.
+- Ruff is pinned with an explicit rule set in `pyproject.toml`; newer ruff defaults differ between machines.

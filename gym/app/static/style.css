@@ -135,3 +135,12 @@ tr.done .plate { background: var(--green); border-color: var(--green); color: #f
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+textarea { font: inherit; color: var(--chalk); background: var(--rubber); border: 0; border-radius: 10px; padding: 10px 12px;
+  width: 100%; margin-top: 4px; resize: vertical; }
+.sync { position: fixed; top: calc(var(--safe-t) + 8px); right: 12px; z-index: 35; background: var(--yellow); color: var(--iron);
+  font-size: 13px; font-weight: 700; padding: 6px 10px; border-radius: 99px; }
+/* plate calculator: plates drawn edge-on, height by weight, in competition colours */
+.plates { display: flex; align-items: center; gap: 4px; padding: 10px 0; overflow-x: auto; }
+.plates::before { content: ""; width: 34px; height: 12px; background: #c9ced6; border-radius: 3px; flex: none; }
+.plate-chip { flex: none; display: flex; align-items: center; justify-content: center; width: 30px; height: var(--h);
+  background: var(--c); color: var(--t); border-radius: 5px; font-size: 12px; font-weight: 800; writing-mode: vertical-rl; }

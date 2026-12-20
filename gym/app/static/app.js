@@ -11,11 +11,18 @@ const U = () => encodeURIComponent(S.user);
 
 // ---------- helpers ----------
 async function api(path, opts = {}) {
-  const res = await fetch("api/" + path, {
-    method: opts.method || "GET",
-    headers: opts.body ? { "Content-Type": "application/json" } : {},
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch("api/" + path, {
+      method: opts.method || "GET",
+      headers: opts.body ? { "Content-Type": "application/json" } : {},
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch (e) {
+    const err = new Error("no connection to the Pi");
+    err.network = true;
+    throw err;
+  }
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
     try { msg = (await res.json()).detail || msg; } catch (e) { /* not json */ }
@@ -33,11 +40,56 @@ const fmtDate = (iso) => new Date(iso).toLocaleDateString("en-GB", { weekday: "s
 const fmtTime = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const mins = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 60000));
 const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
-const setsText = (sets) => sets.map((s) => `${num(s.weight)}×${s.reps}`).join("   ");
+const load = (w) => (w > 0 ? num(w) : "BW");
+const setsText = (sets) => sets.map((s) => `${load(s.weight)}×${s.reps}`).join("   ");
 const ago = (iso) => {
   const d = Math.round((Date.now() - new Date(iso)) / 86400000);
   return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 14 ? `${d} days ago` : fmtDate(iso);
 };
+
+// ---------- outbox: set edits that could not reach the Pi are kept and re-sent ----------
+// Only network failures are queued (the server never saw them). HTTP errors are real rejections and roll back.
+const Outbox = {
+  key: "gym.outbox",
+  all() { try { return JSON.parse(localStorage.getItem(this.key) || "{}"); } catch (e) { return {}; } },
+  save(o) { localStorage.setItem(this.key, JSON.stringify(o)); this.badge(); },
+  put(sid, body) { const o = this.all(); o[sid] = { ...(o[sid] || {}), ...body }; this.save(o); },
+  size() { return Object.keys(this.all()).length; },
+  badge() {
+    const n = this.size(), el = $("#sync");
+    el.classList.toggle("hidden", !n);
+    el.textContent = `${n} change${n > 1 ? "s" : ""} waiting for connection`;
+  },
+  async flush() {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      for (const [sid, body] of Object.entries(this.all())) {
+        try {
+          await api(`sets/${sid}`, { method: "PATCH", body });
+        } catch (e) {
+          if (e.network) break;               // still offline, try later
+          console.warn("Dropped rejected change", sid, e);  // set deleted meanwhile, etc.
+        }
+        const o = this.all(); delete o[sid]; this.save(o);
+      }
+    } finally { this.busy = false; }
+  },
+};
+// PATCH a set; on a network failure queue it and report success-ish so the UI stays as the user left it
+async function patchSet(sid, body) {
+  try {
+    if (Outbox.size()) await Outbox.flush();
+    if (Outbox.all()[sid]) { Outbox.put(sid, body); return { queued: true, prs: [] }; }
+    return await api(`sets/${sid}`, { method: "PATCH", body });
+  } catch (e) {
+    if (!e.network) throw e;
+    Outbox.put(sid, body);
+    return { queued: true, prs: [] };
+  }
+}
+window.addEventListener("online", () => Outbox.flush());
+setInterval(() => { if (Outbox.size()) Outbox.flush(); }, 10000);
 
 function toast(msg, record) {
   const t = $("#toast");
@@ -152,6 +204,41 @@ $("#rest").onclick = (ev) => {
   if (v === "skip") Rest.stop(); else if (v) Rest.add(Number(v));
 };
 
+// ---------- plate calculator ----------
+const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
+const PLATE_COLOR = { 25: "var(--red)", 20: "var(--blue)", 15: "var(--yellow)", 10: "var(--green)", 5: "var(--chalk)", 2.5: "var(--dust)", 1.25: "var(--dust)" };
+function platesFor(total, bar) {
+  let side = Math.max(0, (total - bar) / 2);
+  const out = [];
+  for (const p of PLATES) while (side >= p - 1e-9) { out.push(p); side = Math.round((side - p) * 1000) / 1000; }
+  return { out, rest: side * 2 };
+}
+function plateSheet(weight) {
+  let bar = Number(localStorage.getItem("gym.bar")) || 20;
+  const sh = openSheet("");
+  const body = sh.querySelector(".sheet-body");
+  sh.onclick = (ev) => { if (ev.target === sh) closeSheet(); };
+  const render = () => {
+    const { out, rest } = platesFor(weight, bar);
+    body.innerHTML = `<div class="spread"><h1 style="margin:0">Plates</h1><button class="btn-link" data-x>Close</button></div>
+      <label class="field" style="margin-top:14px">Total weight, kg<input id="pw" inputmode="decimal" value="${weight ? num(weight) : ""}"></label>
+      <div class="seg" style="margin-top:12px">${[20, 15, 10].map((b) => `<button data-bar="${b}" class="${b === bar ? "on" : ""}">${b} kg bar</button>`).join("")}</div>
+      <h2>Each side</h2>
+      ${weight < bar ? `<p class="muted">Lighter than the bar.</p>` : out.length ? `<div class="plates">${out.map((p) =>
+        `<span class="plate-chip" style="--c:${PLATE_COLOR[p]};--h:${40 + p * 2.4}px;--t:${[15, 5, 2.5, 1.25].includes(p) ? "var(--iron)" : "#fff"}">${num(p)}</span>`).join("")}</div>
+        <p class="muted" style="margin-top:10px">${out.map(num).join(" + ")} kg per side</p>` : `<p class="muted">Just the bar.</p>`}
+      ${rest > 0.001 ? `<p class="muted">${kg(rest)} can't be made with standard plates.</p>` : ""}`;
+    $("#pw", body).oninput = (ev) => { weight = parseNum(ev.target.value); const pos = ev.target.selectionStart; render(); const i = $("#pw", body); i.focus(); i.setSelectionRange(pos, pos); };
+  };
+  body.onclick = (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.hasAttribute("data-x")) return closeSheet();
+    if (b.dataset.bar) { bar = Number(b.dataset.bar); localStorage.setItem("gym.bar", bar); render(); }
+  };
+  render();
+}
+
 // ---------- views ----------
 function viewProfile() {
   $("#tabs").classList.add("hidden");
@@ -192,8 +279,8 @@ async function viewHome() {
     <div class="axis" style="margin-top:6px"><span>12 weeks ago</span><span>This week</span></div>
     ${sum.recent_prs.length ? `<h2>New records, last 30 days</h2><div class="list">` + sum.recent_prs.map((p) => `
       <a class="item spread" href="#/exercise/${p.exercise_id}"><div><div class="item-title">${esc(p.name)}</div>
-        <div class="item-sub">${num(p.weight)} kg × ${p.reps}, ${ago(p.started_at)}</div></div>
-        <span class="chip record">${kg(p.e1rm)}</span></a>`).join("") + `</div>` : ""}
+        <div class="item-sub">${p.kind === "reps" ? `${p.reps} reps` : `${num(p.weight)} kg × ${p.reps}`}, ${ago(p.started_at)}</div></div>
+        <span class="chip record">${p.kind === "reps" ? `${p.value} reps` : kg(p.e1rm)}</span></a>`).join("") + `</div>` : ""}
     <p class="small" style="margin-top:32px"><a class="muted" href="api/export.csv?user=${U()}" download>Download my data (CSV)</a></p>`;
   view.onclick = async (ev) => {
     const b = ev.target.closest("button");
@@ -225,12 +312,13 @@ async function viewWorkout(id) {
       ${w.exercises.map((e) => `
         <section class="ex" data-ex="${e.exercise_id}">
           <div class="spread"><a class="ex-name" href="#/exercise/${e.exercise_id}">${esc(e.name)}</a>
-            <button class="icon-btn" data-rmex="${e.exercise_id}" aria-label="Remove ${esc(e.name)}">✕</button></div>
+            <div class="row">${e.equipment === "Barbell" ? `<button class="btn btn-sm" data-plates="${e.exercise_id}">Plates</button>` : ""}
+            <button class="icon-btn" data-rmex="${e.exercise_id}" aria-label="Remove ${esc(e.name)}">✕</button></div></div>
           <div class="ex-last">${e.previous.length ? `Last time ${setsText(e.previous)}` : "First time logging this one"}</div>
           <table class="sets"><thead><tr><th>Set</th><th>Last</th><th>kg</th><th>Reps</th><th><span class="sr">Done</span></th></tr></thead><tbody>
           ${e.sets.map((s, i) => `<tr class="${s.done ? "done" : ""}" data-set="${s.id}">
             <td class="n">${i + 1}</td>
-            <td class="prev">${e.previous[i] ? `<button data-copy="${i}" aria-label="Use last time">${num(e.previous[i].weight)}×${e.previous[i].reps}</button>` : "–"}</td>
+            <td class="prev">${e.previous[i] ? `<button data-copy="${i}" aria-label="Use last time">${load(e.previous[i].weight)}×${e.previous[i].reps}</button>` : "–"}</td>
             <td class="in"><input type="text" inputmode="decimal" data-f="weight" value="${s.weight ? num(s.weight) : ""}" placeholder="0" aria-label="Weight, set ${i + 1}"></td>
             <td class="in"><input type="text" inputmode="numeric" pattern="[0-9]*" data-f="reps" value="${s.reps || ""}" placeholder="0" aria-label="Reps, set ${i + 1}"></td>
             <td><button class="plate" data-done aria-label="Set ${i + 1} done" aria-pressed="${!!s.done}">✓</button></td></tr>`).join("")}
@@ -239,6 +327,7 @@ async function viewWorkout(id) {
             ${e.sets.length > 1 ? `<button class="btn-link muted" style="color:var(--dust)" data-rmset="${e.sets[e.sets.length - 1].id}">Remove last set</button>` : ""}</div>
         </section>`).join("")}
       <button class="btn btn-block btn-big" data-addex style="margin-top:18px">Add exercise</button>
+      <label class="field" style="margin-top:24px">Notes<textarea id="wnotes" rows="3" placeholder="How it felt, machine settings, pain to watch...">${esc(w.notes)}</textarea></label>
       <button class="btn btn-danger btn-block" data-discard style="margin-top:28px">${live ? "Discard workout" : "Delete workout"}</button>`;
     tickClock();
   };
@@ -251,14 +340,16 @@ async function viewWorkout(id) {
     const s = allSets().find((x) => x.id == tr.dataset.set);
     if (!s || s[f] === val) return;
     s[f] = val;
-    try { await api(`sets/${s.id}`, { method: "PATCH", body: { [f]: val } }); } catch (e) { fail(e); }
+    try { await patchSet(s.id, { [f]: val }); } catch (e) { fail(e); }
   };
   view.onchange = (ev) => {
     const inp = ev.target;
     if (inp.id === "wname") return api(`workouts/${id}`, { method: "PATCH", body: { name: inp.value } }).catch(fail);
+    if (inp.id === "wnotes") return api(`workouts/${id}`, { method: "PATCH", body: { notes: inp.value } }).catch(fail);
     const tr = inp.closest("tr[data-set]");
     if (!tr || !inp.dataset.f) return;
     const val = inp.dataset.f === "weight" ? parseNum(inp.value) : Math.round(parseNum(inp.value));
+    inp.value = val ? num(val) : "";
     saveField(tr, inp.dataset.f, val);
   };
   // Select the whole value on focus so typing replaces it
@@ -293,9 +384,11 @@ async function viewWorkout(id) {
         if (next && live) Rest.start(e.rest_s);
         if (next && navigator.vibrate) navigator.vibrate(15);
         try {
-          const r = await api(`sets/${s.id}`, { method: "PATCH", body: { weight, reps, done: next } });
+          const r = await patchSet(s.id, { weight, reps, done: next });
           if (next && r.prs.length) {
-            toast(r.prs.includes("weight") ? `New record: heaviest ${e.name}, ${kg(weight)}` : `New record: ${e.name}, estimated 1RM ${kg(e1rm(weight, reps))}`, true);
+            toast(r.prs.includes("reps") ? `New record: ${e.name}, ${reps} reps`
+              : r.prs.includes("weight") ? `New record: heaviest ${e.name}, ${kg(weight)}`
+              : `New record: ${e.name}, estimated 1RM ${kg(e1rm(weight, reps))}`, true);
           }
         } catch (err) {
           s.done = next ? 0 : 1; tr.classList.toggle("done", !next); b.setAttribute("aria-pressed", !next);
@@ -303,6 +396,12 @@ async function viewWorkout(id) {
           fail(err);
         }
         return;
+      }
+      if (b.dataset.plates) {
+        const sec = b.closest("[data-ex]");
+        const rows = [...sec.querySelectorAll("tr[data-set]")];
+        const row = rows.find((r) => !r.classList.contains("done")) || rows[rows.length - 1];
+        return plateSheet(row ? parseNum($('[data-f="weight"]', row).value) : 0);
       }
       if (b.dataset.addset) { w = await api("sets", { method: "POST", body: { workout_id: Number(id), exercise_id: Number(b.dataset.addset) } }); return render(); }
       if (b.dataset.rmset) { w = await api(`sets/${b.dataset.rmset}`, { method: "DELETE" }); return render(); }
@@ -320,12 +419,14 @@ async function viewWorkout(id) {
         return;
       }
       if (b.hasAttribute("data-finish")) {
+        await Outbox.flush();
+        if (Outbox.size()) return toast("Some sets are not saved yet. Finish when the connection is back.");
         const open = allSets().filter((s) => !s.done).length;
         if (open && !confirm(`${open} set${open > 1 ? "s are" : " is"} not ticked and will be dropped. Finish the workout?`)) return;
         const r = await api(`workouts/${id}`, { method: "PATCH", body: { finish: true } });
         Rest.stop(); clearInterval(clockTimer); Wake.wanted = false; Wake.off();
         toast(r.deleted ? "Nothing was ticked, so the workout was not saved" : "Workout saved");
-        location.hash = r.deleted ? "#/" : `#/workout/${id}`;
+        if (r.deleted) location.hash = "#/"; else route();  // same URL, so hashchange would not fire
         return;
       }
       if (b.hasAttribute("data-discard")) {
@@ -363,7 +464,8 @@ async function viewExercises() {
   render();
 }
 
-function lineChart(points) {
+function lineChart(points, unit = "kg") {
+  const fmt = (v) => (unit === "kg" ? kg(v) : `${num(v)} ${unit}`);
   if (points.length < 2) return `<p class="small muted" style="margin-top:10px">The chart appears after this exercise is in two workouts.</p>`;
   const W = 600, H = 190, pad = 8;
   const ys = points.map((p) => p.y);
@@ -378,28 +480,33 @@ function lineChart(points) {
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Progress chart">
       <line class="ax" x1="0" x2="${W}" y1="${y(Math.max(...ys))}" y2="${y(Math.max(...ys))}"/>
       <path class="ln" d="${d}"/>${dots.join("")}</svg>
-    <div class="axis"><span>${fmtDate(points[0].date)}</span><span>Top line ${kg(Math.max(...ys))}, yellow dots are records</span><span>${fmtDate(points[points.length - 1].date)}</span></div>`;
+    <div class="axis"><span>${fmtDate(points[0].date)}</span><span>Top line ${fmt(Math.max(...ys))}, yellow dots are records</span><span>${fmtDate(points[points.length - 1].date)}</span></div>`;
 }
 
 async function viewExercise(id) {
   const st = await api(`exercises/${id}/stats?user=${U()}`);
-  let metric = localStorage.getItem("gym.metric") || "best_e1rm";
-  const labels = { best_e1rm: "Estimated 1RM", top_weight: "Top weight", volume: "Volume" };
+  const bodyweight = !st.prs.weight && !!st.prs.reps;
+  const labels = bodyweight ? { best_reps: "Best set", total_reps: "Total reps" } : { best_e1rm: "Estimated 1RM", top_weight: "Top weight", volume: "Volume" };
+  let metric = localStorage.getItem("gym.metric");
+  if (!labels[metric]) metric = Object.keys(labels)[0];
   const render = () => {
     const pr = st.prs;
     view.innerHTML = `
       <button class="btn-link" data-back>Back</button>
       <h1>${esc(st.exercise.name)}</h1>
-      ${pr.weight ? `<div class="records">
+      ${bodyweight ? `<div class="records">
+        <div><b>${pr.reps.value} reps</b><span class="small muted">best set, ${fmtDate(pr.reps.date)}</span></div>
+        <div><b>${st.sessions.length}</b><span class="small muted">sessions logged</span></div>
+      </div>` : pr.weight ? `<div class="records">
         <div><b>${kg(pr.weight.value)}</b><span class="small muted">heaviest, ${pr.weight.reps} reps</span></div>
         <div><b>${kg(pr.e1rm.value)}</b><span class="small muted">estimated 1RM, from ${num(pr.e1rm.weight)}×${pr.e1rm.reps}</span></div>
       </div>` : `<p class="muted">No sets logged yet. Add it to a workout and it shows up here.</p>`}
       ${st.sessions.length ? `<h2>Progress</h2>
         <div class="seg" role="tablist">${Object.entries(labels).map(([k, v]) => `<button data-m="${k}" class="${k === metric ? "on" : ""}" role="tab" aria-selected="${k === metric}">${v}</button>`).join("")}</div>
-        ${lineChart(st.sessions.map((s) => ({ y: s[metric], date: s.date })))}
+        ${lineChart(st.sessions.map((s) => ({ y: s[metric], date: s.date })), metric.includes("reps") ? "reps" : "kg")}
       <h2>Every session</h2><div class="list">
       ${st.sessions.slice().reverse().map((s) => `<a class="item" href="#/workout/${s.workout_id}">
-        <div class="spread"><span class="item-title">${fmtDate(s.date)}</span><span class="small muted">1RM ${kg(s.best_e1rm)}</span></div>
+        <div class="spread"><span class="item-title">${fmtDate(s.date)}</span><span class="small muted">${bodyweight ? `${s.total_reps} reps` : `1RM ${kg(s.best_e1rm)}`}</span></div>
         <div class="item-sub">${setsText(s.sets)}</div></a>`).join("")}</div>` : ""}`;
   };
   render();
@@ -480,6 +587,8 @@ async function route() {
   view.onchange = view.oninput = view.onclick = view.onfocusin = null;
   clearInterval(clockTimer);
   try {
+    Outbox.badge();
+    if (Outbox.size()) Outbox.flush();
     if (!S.config) S.config = await api("config");
     if (S.config.ingress_user && !S.user) { S.user = S.config.ingress_user; localStorage.setItem("gym.user", S.user); }
     if (!S.user || !S.config.users.includes(S.user)) return viewProfile();

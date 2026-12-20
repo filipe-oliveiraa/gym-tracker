@@ -150,14 +150,21 @@ def exercise_stats(exercise_id: int, user: str):
     exercise = q1("SELECT * FROM exercises WHERE id = ?", (exercise_id,))
     if not exercise:
         raise HTTPException(404)
-    sessions, prs = {}, {"weight": None, "e1rm": None, "volume": None}
+    sessions, prs = {}, {"weight": None, "e1rm": None, "volume": None, "reps": None}
     for s in done_sets(user, exercise_id):
         ses = sessions.setdefault(s["workout_id"], {"workout_id": s["workout_id"], "date": s["started_at"],
-                                                     "sets": [], "top_weight": 0, "best_e1rm": 0, "volume": 0})
+                                                     "sets": [], "top_weight": 0, "best_e1rm": 0, "volume": 0,
+                                                     "best_reps": 0, "total_reps": 0})
         ses["sets"].append({"weight": s["weight"], "reps": s["reps"]})
         ses["top_weight"] = max(ses["top_weight"], s["weight"])
         ses["best_e1rm"] = max(ses["best_e1rm"], e1rm(s["weight"], s["reps"]))
         ses["volume"] += s["weight"] * s["reps"]
+        ses["best_reps"] = max(ses["best_reps"], s["reps"])
+        ses["total_reps"] += s["reps"]
+        if s["weight"] <= 0:
+            if not prs["reps"] or s["reps"] > prs["reps"]["value"]:
+                prs["reps"] = {"value": s["reps"], "date": s["started_at"]}
+            continue
         if not prs["weight"] or s["weight"] > prs["weight"]["value"]:
             prs["weight"] = {"value": s["weight"], "reps": s["reps"], "date": s["started_at"]}
         if not prs["e1rm"] or e1rm(s["weight"], s["reps"]) > prs["e1rm"]["value"]:
@@ -286,7 +293,7 @@ def workout_full(wid):
     if not w:
         raise HTTPException(404)
     w["exercises"] = []
-    for we in q("""SELECT we.exercise_id, we.rest_s, e.name, e.muscle FROM workout_exercises we
+    for we in q("""SELECT we.exercise_id, we.rest_s, e.name, e.muscle, e.equipment FROM workout_exercises we
                    JOIN exercises e ON e.id = we.exercise_id WHERE workout_id = ? ORDER BY we.position""", (wid,)):
         we["sets"] = q("""SELECT id, position, weight, reps, done FROM sets WHERE workout_id = ? AND exercise_id = ?
                           ORDER BY position""", (wid, we["exercise_id"]))
@@ -418,12 +425,24 @@ def patch_set(sid: int, body: SetPatch):
     if s["done"]:
         history = done_sets(q1("SELECT user FROM workouts WHERE id = ?", (s["workout_id"],))["user"],
                             s["exercise_id"], exclude_workout=s["workout_id"])
-        if history:
-            if s["weight"] > max(h["weight"] for h in history):
-                prs.append("weight")
-            if e1rm(s["weight"], s["reps"]) > max(e1rm(h["weight"], h["reps"]) for h in history):
-                prs.append("e1rm")
+        prs = records_for(s["weight"], s["reps"], history)
     return {"set": s, "prs": prs}
+
+
+def records_for(weight, reps, history):
+    """Which records a completed set beats. The first time an exercise is logged sets no record."""
+    if weight <= 0:  # bodyweight: most reps without added weight
+        prev = [h["reps"] for h in history if h["weight"] <= 0]
+        return ["reps"] if prev and reps > max(prev) else []
+    loaded = [h for h in history if h["weight"] > 0]
+    if not loaded:
+        return []
+    out = []
+    if weight > max(h["weight"] for h in loaded):
+        out.append("weight")
+    if e1rm(weight, reps) > max(e1rm(h["weight"], h["reps"]) for h in loaded):
+        out.append("e1rm")
+    return out
 
 
 @app.delete("/api/sets/{sid}")
@@ -459,15 +478,16 @@ def get_summary(user: str):
                   JOIN exercises x ON x.id = s.exercise_id WHERE w.user = ? AND s.done = 1 AND w.started_at >= ?""",
                (user, cutoff)):
         hist = done_sets(user, e["exercise_id"])
-        best, best_set = 0, None
-        for h in hist:
-            v = e1rm(h["weight"], h["reps"])
-            if v > best:
-                if best and h["started_at"] >= cutoff:
-                    best_set = {**h, "e1rm": v}
-                best = v
-        if best_set and best_set["e1rm"] == best:
-            recent.append({"exercise_id": e["exercise_id"], "name": e["name"], **best_set})
+        for kind, value in (("e1rm", lambda h: e1rm(h["weight"], h["reps"])), ("reps", lambda h: h["reps"])):
+            rows = [h for h in hist if (h["weight"] > 0) == (kind == "e1rm")]
+            best, best_set = 0, None
+            for h in rows:
+                v = value(h)
+                if v > best:
+                    best_set = {**h, "kind": kind, "value": v, "e1rm": e1rm(h["weight"], h["reps"])} if best else None
+                    best = v
+            if best_set and best_set["started_at"] >= cutoff:
+                recent.append({"exercise_id": e["exercise_id"], "name": e["name"], **best_set})
     recent.sort(key=lambda r: r["started_at"], reverse=True)
     return {"week": week, "total": total, "weeks": weeks, "recent_prs": recent[:8]}
 

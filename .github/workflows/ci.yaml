@@ -30,10 +30,30 @@ jobs:
         with:
           path: ./gym
 
+  e2e:
+    # A phone-sized headless browser logs a full workout, including a dropped connection.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -q -r gym/requirements.txt playwright && python -m playwright install --with-deps chromium
+      - name: End-to-end
+        run: python tests/e2e.py --shots /tmp/shots
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: /tmp/shots
+          if-no-files-found: ignore
+
   publish:
     # Builds the aarch64 image for the Pi when main changes and config.yaml has a version not yet published.
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: test
+    needs: [test, e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: read

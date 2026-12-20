@@ -88,6 +88,27 @@ SEED = [
 ]
 
 
+# Versioned, additive migrations. The DB on the Pi holds real history: never drop or rewrite data here.
+# Append (version, sql) pairs; each runs once, in order, and bumps PRAGMA user_version.
+MIGRATIONS: list[tuple[int, str]] = [
+    (1, "-- baseline: SCHEMA above"),
+    (2, "CREATE INDEX IF NOT EXISTS sets_workout ON sets(workout_id, exercise_id, position)"),
+]
+
+
+def migrate(conn: sqlite3.Connection) -> int:
+    current = conn.execute("PRAGMA user_version").fetchone()[0]
+    for version, sql in MIGRATIONS:
+        if version > current:
+            conn.execute("BEGIN")
+            if not sql.lstrip().startswith("--"):
+                conn.execute(sql)
+            conn.execute(f"PRAGMA user_version = {int(version)}")
+            conn.execute("COMMIT")
+            current = version
+    return current
+
+
 def connect(path: Path | None = None) -> sqlite3.Connection:
     path = path or DATA_DIR / "gym.db"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -96,6 +117,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript(SCHEMA)
+    migrate(conn)
     if conn.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] == 0:
         conn.executemany("INSERT INTO exercises(name, muscle, equipment) VALUES (?,?,?)", SEED)
     return conn
