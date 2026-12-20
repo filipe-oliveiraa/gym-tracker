@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.0
+### Features
+- Go-up hints from rep ranges (double progression) and a cardio log with a weekly goal
+
 ## 0.20.0
 ### Features
 - Finished exercises fold to one line, records per machine, weekly food view
