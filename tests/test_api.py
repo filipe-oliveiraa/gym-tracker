@@ -619,3 +619,20 @@ def test_stations_keep_separate_last_values(client):
         "variants"] == ["Big / tower"]
     exported = client.get("/api/export.json?user=Filipe").json()
     assert any(x["variant"] == "Big cables" and x["note"] == "Pin 3" for wk in exported["workouts"] for x in wk["exercises"])
+
+
+
+def test_food_search_forgives_typos_and_spacing(client):
+    for name, brand in (("YoPro Manga", "Danone"), ("Iogurte Proteico Morango", "Continente"), ("Peito Frango", "Continente")):
+        client.post("/api/foods", json={"name": name, "brand": brand, "kcal": 60, "protein": 10})
+
+    def names(q):
+        return [f["name"] for f in client.get("/api/foods", params={"q": q}).json()]
+    assert names("yo pro manga")[0] == "YoPro Manga"        # split words
+    assert names("yopro mango")[0] == "YoPro Manga"         # one typo
+    assert names("yo pro")[0] == "YoPro Manga"
+    assert names("peitofrango")[0] == "Peito Frango"        # joined words
+    assert "Peito Frango" in names("peito frnago")[:3]      # swapped letters
+    assert "Peito Frango" in names("peito frango continente")   # brand words count too
+    assert names("danone manga")[0] == "YoPro Manga"
+    assert "YoPro Manga" not in names("arroz")              # still relevant, not everything

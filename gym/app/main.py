@@ -1285,20 +1285,58 @@ def norm(text):
     return "".join(c for c in unicodedata.normalize("NFKD", (text or "").lower()) if not unicodedata.combining(c))
 
 
+def close(a, b, limit):
+    """Levenshtein distance of a and b is at most `limit` (small strings, early exit)."""
+    if abs(len(a) - len(b)) > limit:
+        return False
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        if min(cur) > limit:
+            return False
+        prev = cur
+    return prev[-1] <= limit
+
+
+def word_match(w, tokens, hay):
+    """How well one typed word matches a food: 1 exact, 0.9 start of a word, 0.75 inside, 0.6 typo, 0 none."""
+    if w in tokens:
+        return 1.0
+    if any(tk.startswith(w) for tk in tokens):
+        return 0.9
+    if len(w) >= 3 and w in hay:
+        return 0.75
+    limit = 1 if len(w) <= 6 else 2
+    if len(w) >= 4 and any(close(w, tk[:len(w) + limit], limit) or close(w, tk, limit) for tk in tokens):
+        return 0.6
+    return 0.0
+
+
 def rank_foods(term, user, online_ids=()):
-    """Relevance, not alphabet: what you eat most, then the plain food ('Banana') before products that merely
-    contain the word ('Iogurte Banana Morango'), exact and leading matches first, short names before long ones."""
+    """Forgiving and relevant: every typed word is matched on its own (start of a word, inside a word, one or
+    two typos), words may be split or joined ('yo pro' finds 'YoPro'), and foods matching most of the words
+    still show. Then: what you eat most, the plain food ('Banana') before products that merely contain the
+    word, exact and leading matches first, short names before long ones."""
     t = norm(term.strip())
     words = t.split()
+    joined = t.replace(" ", "")
     uses = {r["food_id"]: r["n"] for r in q("SELECT food_id, COUNT(*) AS n FROM food_logs WHERE user = ? GROUP BY food_id",
                                             (user,))} if user else {}
     scored = []
     for f in q("SELECT * FROM foods"):
         name, hay = norm(f["name"]), norm(f"{f['name']} {f['brand']} {f['aliases']}")
-        if not all(w in hay for w in words) and f["id"] not in online_ids:
+        tokens = [x for x in "".join(c if c.isalnum() else " " for c in hay).split() if x]
+        squashed = "".join(tokens)
+        if len(joined) >= 4 and joined in squashed:
+            coverage = 1.0  # 'yo pro manga' vs 'YoPro Manga', 'peitofrango' vs 'peito frango'
+        else:
+            coverage = sum(word_match(w, tokens, hay) for w in words) / max(len(words), 1)
+        if coverage < 0.5 and f["id"] not in online_ids:
             continue
         first = name.split()[0] if name else ""
-        score = 0
+        score = coverage * 100
         if name == t:
             score += 100
         elif name.startswith(t + " ") or first == t:
@@ -1309,8 +1347,6 @@ def rank_foods(term, user, online_ids=()):
             score += 60
         elif f" {t}" in f" {name}":
             score += 30
-        else:
-            score += 10
         score += {"generic": 25, "custom": 15}.get(f["source"], 0)
         score += min(uses.get(f["id"], 0) * 20, 80)  # habits win after a few uses
         score -= len(name) / 8
