@@ -49,14 +49,14 @@ Change both settings on the exercise page ("How it is logged"); they apply to pa
 
 ## Food
 A "Food" tab per person, like MyFitnessPal but on the Pi.
-- The day: calories against the goal ("1879 left"), protein, carbs and fat bars, and the four meals (breakfast, lunch, snacks, dinner) with what you logged. Arrows move between days.
+- The day: calories, protein, carbs and fat, each with a bar, the percentage of the goal, what you ate ("67 of 163 g") and what is left ("95 g left", or "over"), then the four meals (breakfast, lunch, snacks, dinner). Arrows move between days.
 - **Scan or add food** picks the meal from the time of day. Each meal also has its own "Add".
 - Finding a food: your foods first (most used, with the last amount you ate), search as you type, "Search online" (Open Food Facts, Portugal first), **Scan** a barcode, or "Create food" from the label (per 100 g or ml, optional sugar, fiber, salt and usual portion).
 - Barcode: on the secure address the camera scans live; on the plain address you take a photo of the barcode and the app reads it. Typing the number also works. Unknown barcodes open "New food" with the barcode filled in, so the next scan finds it.
-- Amount: pre-filled with what you ate last time, else the portion on the label, else 100 g; one tap chips for those; live kcal and macros before adding.
+- Amount: pre-filled with what you ate last time, else the portion on the label, else 100 g. Change it with the chips, the minus/plus buttons (10 g steps, 5 g under 100 g, 25 ml for liquids), the slider or by typing. While you change it, the four bars show where you are now (solid) and what this food adds (light), with "11 + 57 = 69 of 163 g, 94 g left" and the percentage. Bars turn yellow over a macro goal and red over the calorie goal.
 - "Repeat yesterday" on an empty meal copies yesterday's version of that meal.
 - Tap a logged food to change the amount or the meal, or remove it.
-- Daily goals for kcal, protein, carbs and fat ("Set daily goals"), per person.
+- Daily goals per person ("Set daily goals"): calories, then macros in grams or as a percentage of the calories (protein and carbs 4 kcal/g, fat 9 kcal/g). The sheet shows each macro in grams and percent and what the macros add up to.
 - Every product looked up or found online is saved on the Pi, so the foods you eat work offline and instantly afterwards.
 
 ## API docs
