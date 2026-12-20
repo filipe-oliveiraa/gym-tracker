@@ -12,11 +12,11 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 ## 2. Procedure: change something
 1. Read the relevant doc and code. Ask Filipe only if intent is unclear; otherwise act.
 2. Edit. Keep the frontend vanilla (no framework, CDN or build step) and URLs relative (ingress serves the app under a sub-path).
-3. API change: add or update a test in `tests/test_api.py`. UI flow change: update `tests/e2e.py` if the main workout flow is affected.
+3. API change: add or update a test in `tests/test_api.py`, give new endpoints a tag, summary and response model, run `python tools/gen_openapi.py` and commit `docs/openapi.json` (a test fails otherwise), bump `API_VERSION` in `main.py` (minor additive, major breaking) and update `docs/api.md`. UI flow change: update `tests/e2e.py` if the main workout flow is affected.
 4. Schema change: append a `(version, sql)` to `MIGRATIONS` in `gym/app/db.py`. Additive only (new tables, columns with defaults, indexes). Never rewrite or drop data. Test it with a DB created by the previous version.
 5. Run all checks:
    ```
-   ruff check gym tests && node --check gym/app/static/app.js && pytest -q && python tests/e2e.py
+   ruff check gym tests tools && node --check gym/app/static/app.js && pytest -q && python tests/e2e.py
    ```
    (In the cloud session add `--chrome /usr/bin/google-chrome` to e2e if Playwright's browser is missing.)
 6. Look at the result: run the app (`cd gym && DATA_DIR=/tmp/gym python -m uvicorn app.main:app --port 8099`) and screenshot it at 390x844 (`tests/e2e.py --shots DIR` does it). Check the screenshots, do not ship blind.
@@ -26,6 +26,7 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 10. Tell Filipe what changed, the new version, and that HA will show "Update" on the add-on. Say what to try on the phone.
 
 ## 3. Rules
+- Bulk writes (import, undo, anything new of that kind): dry run by default, snapshot before writing, marked with a source/batch, undoable. To touch real data use the HA ops `gym()` helper (`docs/api.md`), dry run first and show Filipe the summary before writing.
 - Every set write must be safe to repeat (the outbox re-sends PATCHes): keep set updates idempotent.
 - Touch targets at least 44 px; inputs use `inputmode` for numeric keypads; accept "," as decimal separator.
 - Colours only from the tokens in `style.css` (plate colours: blue act, green done, yellow record, red destructive).

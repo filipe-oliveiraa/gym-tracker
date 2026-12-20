@@ -20,10 +20,11 @@ GitHub: filipe-oliveiraa/gym-tracker ── CI ──▶ ghcr.io/filipe-oliveira
 | `gym/app/backup.py` | Pre-backup checkpoint and snapshot |
 | `gym/app/static/` | The whole frontend: one HTML, one CSS, one JS file, icons, manifest |
 | `tests/test_api.py` | API tests (pytest, TestClient, temp data dir) |
+| `docs/openapi.json`, `tools/gen_openapi.py` | Committed API contract and its generator (a test checks they match) |
 | `tests/e2e.py` | Headless phone browser runs a full workout, including going offline |
 
 ## Data model
-`exercises` (shared) · `routines` + `routine_items` (per user) · `workouts` (per user; `ended_at` null = open) · `workout_exercises` (order and rest per workout) · `sets` (weight, reps, done).
+`exercises` (shared) · `routines` + `routine_items` (per user) · `workouts` (per user; `ended_at` null = open) · `workout_exercises` (order and rest per workout) · `sets` (weight, reps, done). Workouts carry `source` (`app` or `import`), `import_batch` and `import_key` (unique per user) since migration 3.
 Users are plain names from the add-on options, stored as text on rows. Renaming a person in the options would orphan their rows: don't.
 
 ## Runtime facts
@@ -33,6 +34,9 @@ Users are plain names from the add-on options, stored as text on rows. Renaming 
 - Backups: `backup_pre` runs `python -m app.backup` (WAL checkpoint, then `gym-snapshot.db` via the SQLite backup API). `*.db-wal`, `*.db-shm`, `*.tmp` are excluded. If a restored `gym.db` is ever damaged, the same backup also holds `gym-snapshot.db`; copying it over `gym.db` needs access to the add-on's data folder (Advanced SSH with protection mode off, or a small restore option added to the app). Not built yet: see backlog.
 - Network: no auth on port 8099 (tailnet and home LAN). Ingress is protected by HA login.
 - No service worker: it needs HTTPS and the app is served over plain HTTP on the tailnet. Offline tolerance comes from the outbox in `app.js` instead.
+
+## API
+See `api.md`. Bulk writes snapshot the database first (`pre-import-*.db`, `pre-undo-*.db` in `/data`, last 10 kept).
 
 ## CI/CD
 `.github/workflows/ci.yaml`

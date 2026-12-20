@@ -89,10 +89,18 @@ SEED = [
 
 
 # Versioned, additive migrations. The DB on the Pi holds real history: never drop or rewrite data here.
-# Append (version, sql) pairs; each runs once, in order, and bumps PRAGMA user_version.
+# Append (version, sql) pairs; each runs once, in order, in one transaction, and bumps PRAGMA user_version.
+# sql may hold several statements separated by ";".
 MIGRATIONS: list[tuple[int, str]] = [
     (1, "-- baseline: SCHEMA above"),
     (2, "CREATE INDEX IF NOT EXISTS sets_workout ON sets(workout_id, exercise_id, position)"),
+    (3, """
+        ALTER TABLE workouts ADD COLUMN source TEXT NOT NULL DEFAULT 'app';
+        ALTER TABLE workouts ADD COLUMN import_batch TEXT;
+        ALTER TABLE workouts ADD COLUMN import_key TEXT;
+        CREATE UNIQUE INDEX IF NOT EXISTS workouts_import_key ON workouts(user, import_key) WHERE import_key IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS workouts_import_batch ON workouts(import_batch)
+    """),
 ]
 
 
@@ -101,10 +109,15 @@ def migrate(conn: sqlite3.Connection) -> int:
     for version, sql in MIGRATIONS:
         if version > current:
             conn.execute("BEGIN")
-            if not sql.lstrip().startswith("--"):
-                conn.execute(sql)
-            conn.execute(f"PRAGMA user_version = {int(version)}")
-            conn.execute("COMMIT")
+            try:
+                for stmt in sql.split(";"):
+                    if stmt.strip() and not stmt.strip().startswith("--"):
+                        conn.execute(stmt)
+                conn.execute(f"PRAGMA user_version = {int(version)}")
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
             current = version
     return current
 

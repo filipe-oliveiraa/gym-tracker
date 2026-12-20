@@ -20,7 +20,7 @@ jobs:
       - name: Install
         run: pip install -q -r gym/requirements.txt pytest httpx ruff==0.16.9
       - name: Lint Python
-        run: ruff check gym tests
+        run: ruff check gym tests tools
       - name: Check JavaScript syntax
         run: node --check gym/app/static/app.js
       - name: Tests

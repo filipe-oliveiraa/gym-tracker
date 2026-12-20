@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+- Data API for scripts and agents, documented in OpenAPI (`/api/openapi.json`, also in `docs/openapi.json`):
+  - `GET /api/export.json`: everything as JSON, filter by person and date.
+  - `POST /api/import`: bulk import of past workouts. Dry run by default, idempotent per workout key, database snapshot before writing.
+  - `GET /api/import/batches` and `POST /api/import/undo`: list and undo an import.
+- Imported workouts are marked "Imported" in History.
+
 ## 0.2.0
 - Sets ticked without a connection are kept on the phone and sent when it comes back (badge shows what is waiting).
 - Bodyweight exercises (pull-ups, dips...) get a most-reps record and rep charts; "BW" instead of 0 kg.

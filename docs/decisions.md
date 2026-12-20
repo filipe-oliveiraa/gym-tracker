@@ -9,3 +9,5 @@
 - **Outbox for set edits instead of full offline mode**: the gym has Wi-Fi; the realistic failure is a short drop, not a whole workout offline.
 - **Records**: Epley capped at 12 reps (estimates above that are noise); first session never counts; bodyweight tracked as reps.
 - **Design**: dark iron/steel surfaces, chalk text, accents only from the competition plate colours (blue act, green done, yellow record, red destructive). System rounded font. 44 px touch targets.
+- **Agent access through HA ops, no extra user or token** (2026-12-20): Claude reaches the API by SSH from the existing CI/ops path (`gym()` helper in `ha-config`), so the Tailscale ACL stays at 22/8123 for `tag:ci` and every call is traced (PR, ops-log, HA notification). Bulk writes are dry-run by default, idempotent, snapshotted and undoable per batch.
+- **OpenAPI as the contract**: FastAPI generates it; `docs/openapi.json` is committed and a test fails on drift, so API changes show up in review. No Swagger UI page (it would load from a CDN).

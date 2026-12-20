@@ -30,5 +30,5 @@ Log sets pre-filled from last time, rest timer, records (heaviest, estimated 1RM
 ```
 pip install -r gym/requirements.txt pytest httpx ruff==0.16.9 playwright
 cd gym && DATA_DIR=/tmp/gym python -m uvicorn app.main:app --reload --port 8099
-pytest -q && ruff check gym tests && node --check gym/app/static/app.js && python tests/e2e.py
+pytest -q && ruff check gym tests tools && node --check gym/app/static/app.js && python tests/e2e.py
 ```

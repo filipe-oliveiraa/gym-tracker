@@ -15,5 +15,6 @@
 - Reorder exercises inside a workout.
 
 ## Done
+- 0.3.0: data API (export, import with dry run, batches, undo), OpenAPI contract.
 - 0.2.0: outbox, bodyweight records, plate calculator, notes, consistent backups, migrations, e2e in CI.
 - 0.1.0: first version.

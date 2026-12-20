@@ -114,3 +114,118 @@ def test_migrations_and_backup_snapshot(client, tmp_path):
     assert backup.main() == 0
     snap = sqlite3.connect(tmp_path / "gym-snapshot.db")
     assert snap.execute("SELECT COUNT(*) FROM sets WHERE done = 1").fetchone()[0] == 1
+
+
+# ---------- bulk data ----------
+
+def notes_payload(dry_run=True, batch="notes-2026"):
+    return {"batch": batch, "dry_run": dry_run, "workouts": [
+        {"user": "Filipe", "key": "2026-03-02", "started_at": "2026-03-02T19:00:00", "duration_min": 70, "name": "Push",
+         "notes": "from notes", "exercises": [
+             {"name": "bench press", "sets": [{"weight": 70, "reps": 8}, {"weight": 70, "reps": 7}]},
+             {"name": "Cable Fly Low", "muscle": "Chest", "equipment": "Cable", "sets": [{"weight": 15, "reps": 12}]},
+             {"name": "Bench Press", "sets": [{"weight": 60, "reps": 10}]}]},
+        {"user": "Filipe", "key": "2026-03-05", "started_at": "2026-03-05T19:00:00+00:00",
+         "exercises": [{"name": "Pull-up", "sets": [{"weight": 0, "reps": 9}]}]},
+    ]}
+
+
+def test_import_dry_run_writes_nothing(client, tmp_path):
+    r = client.post("/api/import", json=notes_payload()).json()
+    assert r["dry_run"] and r["workouts_created"] == 2 and r["sets_created"] == 5
+    assert r["new_exercises"] == ["Cable Fly Low"] and r["snapshot"] is None
+    assert client.get("/api/workouts", params={"user": "Filipe"}).json() == []
+    assert not list(tmp_path.glob("pre-*.db"))
+
+
+def test_import_write_idempotent_and_visible(client, tmp_path):
+    r = client.post("/api/import", json=notes_payload(dry_run=False)).json()
+    assert r["workouts_created"] == 2 and r["snapshot"] and (tmp_path / r["snapshot"]).exists()
+    hist = client.get("/api/workouts", params={"user": "Filipe"}).json()
+    assert [w["source"] for w in hist] == ["import", "import"]
+    push = next(w for w in hist if w["name"] == "Push")
+    assert push["sets"] == 4 and push["exercise_names"] == ["Bench Press", "Cable Fly Low"]  # same exercise merged
+    assert push["ended_at"] > push["started_at"]
+    again = client.post("/api/import", json=notes_payload(dry_run=False)).json()
+    assert again["workouts_created"] == 0 and sorted(again["skipped_existing_keys"]) == ["2026-03-02", "2026-03-05"]
+    bench = ex_id(client, "Bench Press")
+    st = client.get(f"/api/exercises/{bench}/stats", params={"user": "Filipe"}).json()
+    assert st["prs"]["weight"]["value"] == 70
+    # a set logged in the app afterwards pre-fills from the imported history and can beat it
+    w = client.post("/api/workouts", json={"user": "Filipe"}).json()
+    w = client.post(f"/api/workouts/{w['id']}/exercises", json={"exercise_id": bench}).json()
+    assert w["exercises"][0]["previous"][0] == {"weight": 70, "reps": 8}
+
+
+def test_import_validation(client):
+    bad = notes_payload()
+    bad["workouts"][1]["key"] = "2026-03-02"
+    assert client.post("/api/import", json=bad).status_code == 422
+    bad = notes_payload()
+    bad["workouts"][0]["user"] = "Mallory"
+    assert client.post("/api/import", json=bad).status_code == 400
+    bad = notes_payload(batch="has spaces")
+    assert client.post("/api/import", json=bad).status_code == 422
+    bad = notes_payload()
+    bad["workouts"][0]["exercises"][0]["sets"][0]["reps"] = 0
+    assert client.post("/api/import", json=bad).status_code == 422
+
+
+def test_batches_and_undo(client):
+    bench = ex_id(client, "Bench Press")
+    log(client, "Filipe", bench, [(80, 5)])  # logged in the app, must survive the undo
+    client.post("/api/import", json=notes_payload(dry_run=False))
+    b = client.get("/api/import/batches").json()
+    assert len(b) == 1 and b[0]["batch"] == "notes-2026" and b[0]["workouts"] == 2
+    assert b[0]["imported_users"] == ["Filipe"] and b[0]["last"] == "2026-03-05T19:00:00+00:00"
+    dry = client.post("/api/import/undo", json={"batch": "notes-2026"}).json()
+    assert dry["dry_run"] and dry["workouts_deleted"] == 2 and dry["sets_deleted"] == 5
+    assert dry["exercises_deleted"] == ["Cable Fly Low"]
+    assert len(client.get("/api/workouts", params={"user": "Filipe"}).json()) == 3
+    done = client.post("/api/import/undo", json={"batch": "notes-2026", "dry_run": False}).json()
+    assert done["snapshot"].startswith("pre-undo-notes-2026")
+    left = client.get("/api/workouts", params={"user": "Filipe"}).json()
+    assert [w["source"] for w in left] == ["app"]
+    assert all(e["name"] != "Cable Fly Low" for e in client.get("/api/exercises").json())
+    assert client.post("/api/import/undo", json={"batch": "notes-2026"}).status_code == 404
+
+
+def test_export_json(client):
+    bench = ex_id(client, "Bench Press")
+    log(client, "Filipe", bench, [(80, 5), (80, 4)])
+    log(client, "Sofia", bench, [(40, 10)])
+    client.post("/api/import", json=notes_payload(dry_run=False))
+    allx = client.get("/api/export.json").json()
+    assert allx["users"] == ["Filipe", "Sofia"] and len(allx["workouts"]) == 4
+    f = client.get("/api/export.json", params={"user": "Filipe", "since": "2026-03-04T00:00:00Z"}).json()
+    assert {w["source"] for w in f["workouts"]} == {"import", "app"} and len(f["workouts"]) == 2
+    app_w = next(w for w in f["workouts"] if w["source"] == "app")
+    assert app_w["exercises"] == [{"name": "Bench Press", "sets": [{"weight": 80, "reps": 5}, {"weight": 80, "reps": 4}]}]
+    assert client.get("/api/export.json", params={"user": "Mallory"}).status_code == 400
+
+
+def test_migration_from_v2_keeps_data(tmp_path):
+    import sqlite3
+
+    from app import db
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(db.SCHEMA)
+    old.execute("PRAGMA user_version = 2")
+    old.execute("INSERT INTO workouts(user, name, started_at, ended_at) VALUES ('Filipe', 'Old', '2026-01-01', '2026-01-01')")
+    old.commit()
+    old.close()
+    conn = db.connect(path)
+    row = conn.execute("SELECT name, source, import_key FROM workouts").fetchone()
+    assert tuple(row) == ("Old", "app", None)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.MIGRATIONS[-1][0]
+
+
+def test_openapi_schema_is_committed(client):
+    """docs/openapi.json must match the code. Regenerate with: python tools/gen_openapi.py"""
+    import json
+    from pathlib import Path
+    committed = json.loads((Path(__file__).parent.parent / "docs" / "openapi.json").read_text())
+    live = client.get("/api/openapi.json").json()
+    assert live == committed, "API changed: run python tools/gen_openapi.py and commit docs/openapi.json"
+    assert {"/api/import", "/api/import/undo", "/api/import/batches", "/api/export.json"} <= set(live["paths"])

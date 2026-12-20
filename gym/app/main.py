@@ -3,6 +3,7 @@ import csv
 import io
 import json
 import os
+import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -16,7 +17,27 @@ from pydantic import BaseModel, Field
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-app = FastAPI(title="Gym Tracker", docs_url=None, redoc_url=None)
+API_VERSION = "1.1.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+TAGS = [
+    {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
+    {"name": "Exercises", "description": "Shared exercise catalogue and per-person statistics."},
+    {"name": "Routines", "description": "Per-person workout templates."},
+    {"name": "Progress", "description": "Summaries and CSV export."},
+    {"name": "Data", "description": "Bulk export and import for scripts and agents. Import is dry-run by default, "
+                                    "idempotent per (user, key), snapshots the database before writing and can be "
+                                    "undone per batch."},
+    {"name": "System", "description": "App config and health."},
+]
+app = FastAPI(
+    title="Gym Tracker API",
+    version=API_VERSION,
+    description="Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet "
+                "and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
+    openapi_tags=TAGS,
+    openapi_url="/api/openapi.json",
+    docs_url=None,  # Swagger/ReDoc pages load assets from a CDN; the schema itself is enough
+    redoc_url=None,
+)
 app.add_middleware(GZipMiddleware, minimum_size=800)
 
 
@@ -91,18 +112,18 @@ def check_user(user):
 
 # ---------- pages ----------
 
-@app.get("/", response_class=HTMLResponse)
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def index():
     html = (STATIC / "index.html").read_text().replace("?v=1", f"?v={VERSION}")
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
-@app.get("/manifest.webmanifest")
+@app.get("/manifest.webmanifest", include_in_schema=False)
 def manifest():
     return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
 
 
-@app.get("/api/config")
+@app.get("/api/config", tags=["System"])
 def config(request: Request):
     # Under HA ingress, HA tells us who is logged in.
     ha_user = request.headers.get("X-Remote-User-Display-Name") or request.headers.get("X-Remote-User-Name")
@@ -119,7 +140,7 @@ class ExerciseIn(BaseModel):
     user: str | None = None
 
 
-@app.get("/api/exercises")
+@app.get("/api/exercises", tags=["Exercises"])
 def list_exercises(user: str | None = None):
     rows = q("""SELECT e.*, (SELECT MAX(w.started_at) FROM sets s JOIN workouts w ON w.id = s.workout_id
                              WHERE s.exercise_id = e.id AND s.done = 1 AND w.user = ?) AS last_used
@@ -127,7 +148,7 @@ def list_exercises(user: str | None = None):
     return rows
 
 
-@app.post("/api/exercises")
+@app.post("/api/exercises", tags=["Exercises"])
 def create_exercise(body: ExerciseIn):
     name = body.name.strip()
     found = q1("SELECT * FROM exercises WHERE name = ? COLLATE NOCASE", (name,))
@@ -144,7 +165,7 @@ def done_sets(user, exercise_id, exclude_workout=None):
                 ORDER BY w.started_at, s.position""", (user, exercise_id, exclude_workout))
 
 
-@app.get("/api/exercises/{exercise_id}/stats")
+@app.get("/api/exercises/{exercise_id}/stats", tags=["Exercises"])
 def exercise_stats(exercise_id: int, user: str):
     check_user(user)
     exercise = q1("SELECT * FROM exercises WHERE id = ?", (exercise_id,))
@@ -200,7 +221,7 @@ def routine_full(rid):
     return r
 
 
-@app.get("/api/routines")
+@app.get("/api/routines", tags=["Routines"])
 def list_routines(user: str):
     return [routine_full(r["id"]) for r in q("SELECT id FROM routines WHERE user = ? ORDER BY position, id", (user,))]
 
@@ -212,7 +233,7 @@ def save_items(rid, items):
            (rid, it.exercise_id, i, it.sets, it.reps, it.rest_s))
 
 
-@app.post("/api/routines")
+@app.post("/api/routines", tags=["Routines"])
 def create_routine(body: RoutineIn):
     check_user(body.user)
     with _lock:
@@ -221,7 +242,7 @@ def create_routine(body: RoutineIn):
     return routine_full(rid)
 
 
-@app.put("/api/routines/{rid}")
+@app.put("/api/routines/{rid}", tags=["Routines"])
 def update_routine(rid: int, body: RoutineIn):
     routine_full(rid)
     with _lock:
@@ -230,7 +251,7 @@ def update_routine(rid: int, body: RoutineIn):
     return routine_full(rid)
 
 
-@app.delete("/api/routines/{rid}")
+@app.delete("/api/routines/{rid}", tags=["Routines"])
 def delete_routine(rid: int):
     ex("DELETE FROM routines WHERE id = ?", (rid,))
     return {"ok": True}
@@ -310,20 +331,20 @@ def summary(w):
     return {**w, **s, "exercise_names": [n["name"] for n in names]}
 
 
-@app.get("/api/workouts")
+@app.get("/api/workouts", tags=["Workouts"])
 def list_workouts(user: str, limit: int = 50, offset: int = 0):
     rows = q("""SELECT * FROM workouts WHERE user = ? AND ended_at IS NOT NULL ORDER BY started_at DESC
                 LIMIT ? OFFSET ?""", (user, limit, offset))
     return [summary(w) for w in rows]
 
 
-@app.get("/api/workouts/active")
+@app.get("/api/workouts/active", tags=["Workouts"])
 def active_workout(user: str):
     w = q1("SELECT id FROM workouts WHERE user = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1", (user,))
     return workout_full(w["id"]) if w else None
 
 
-@app.post("/api/workouts")
+@app.post("/api/workouts", tags=["Workouts"])
 def start_workout(body: WorkoutIn):
     check_user(body.user)
     current = active_workout(body.user)
@@ -345,12 +366,12 @@ def start_workout(body: WorkoutIn):
     return workout_full(wid)
 
 
-@app.get("/api/workouts/{wid}")
+@app.get("/api/workouts/{wid}", tags=["Workouts"])
 def get_workout(wid: int):
     return workout_full(wid)
 
 
-@app.patch("/api/workouts/{wid}")
+@app.patch("/api/workouts/{wid}", tags=["Workouts"])
 def patch_workout(wid: int, body: WorkoutPatch):
     w = workout_full(wid)
     with _lock:
@@ -369,13 +390,13 @@ def patch_workout(wid: int, body: WorkoutPatch):
     return workout_full(wid)
 
 
-@app.delete("/api/workouts/{wid}")
+@app.delete("/api/workouts/{wid}", tags=["Workouts"])
 def delete_workout(wid: int):
     ex("DELETE FROM workouts WHERE id = ?", (wid,))
     return {"ok": True}
 
 
-@app.post("/api/workouts/{wid}/exercises")
+@app.post("/api/workouts/{wid}/exercises", tags=["Workouts"])
 def add_exercise(wid: int, body: AddExercise):
     w = workout_full(wid)
     if any(e["exercise_id"] == body.exercise_id for e in w["exercises"]):
@@ -388,7 +409,7 @@ def add_exercise(wid: int, body: AddExercise):
     return workout_full(wid)
 
 
-@app.delete("/api/workouts/{wid}/exercises/{exercise_id}")
+@app.delete("/api/workouts/{wid}/exercises/{exercise_id}", tags=["Workouts"])
 def remove_exercise(wid: int, exercise_id: int):
     with _lock:
         ex("DELETE FROM sets WHERE workout_id = ? AND exercise_id = ?", (wid, exercise_id))
@@ -396,7 +417,7 @@ def remove_exercise(wid: int, exercise_id: int):
     return workout_full(wid)
 
 
-@app.post("/api/sets")
+@app.post("/api/sets", tags=["Workouts"])
 def add_set(body: SetIn):
     w = workout_full(body.workout_id)
     we = next((e for e in w["exercises"] if e["exercise_id"] == body.exercise_id), None)
@@ -408,7 +429,7 @@ def add_set(body: SetIn):
     return workout_full(body.workout_id)
 
 
-@app.patch("/api/sets/{sid}")
+@app.patch("/api/sets/{sid}", tags=["Workouts"])
 def patch_set(sid: int, body: SetPatch):
     s = q1("SELECT s.*, w.user FROM sets s JOIN workouts w ON w.id = s.workout_id WHERE s.id = ?", (sid,))
     if not s:
@@ -445,7 +466,7 @@ def records_for(weight, reps, history):
     return out
 
 
-@app.delete("/api/sets/{sid}")
+@app.delete("/api/sets/{sid}", tags=["Workouts"])
 def delete_set(sid: int):
     s = q1("SELECT workout_id FROM sets WHERE id = ?", (sid,))
     if not s:
@@ -456,7 +477,7 @@ def delete_set(sid: int):
 
 # ---------- dashboard ----------
 
-@app.get("/api/summary")
+@app.get("/api/summary", tags=["Progress"])
 def get_summary(user: str):
     check_user(user)
     since = (datetime.now(UTC) - timedelta(days=7)).isoformat()
@@ -492,7 +513,7 @@ def get_summary(user: str):
     return {"week": week, "total": total, "weeks": weeks, "recent_prs": recent[:8]}
 
 
-@app.get("/api/export.csv")
+@app.get("/api/export.csv", tags=["Progress"])
 def export_csv(user: str):
     rows = q("""SELECT w.started_at, w.name AS workout, e.name AS exercise, s.position + 1 AS set_number,
                        s.weight, s.reps FROM sets s JOIN workouts w ON w.id = s.workout_id
@@ -506,7 +527,260 @@ def export_csv(user: str):
                     headers={"Content-Disposition": f'attachment; filename="gym-{user.lower()}.csv"'})
 
 
-@app.get("/healthz")
+@app.get("/healthz", tags=["System"])
 def healthz():
     q1("SELECT 1 AS ok")
     return {"ok": True}
+
+
+# ---------- bulk data (scripts and agents) ----------
+
+class ExportSet(BaseModel):
+    weight: float = Field(ge=0, le=1000, description="kg; 0 means bodyweight")
+    reps: int = Field(ge=1, le=1000)
+
+
+class ExportExercise(BaseModel):
+    name: str
+    sets: list[ExportSet]
+
+
+class ExportWorkout(BaseModel):
+    id: int
+    user: str
+    name: str
+    started_at: str
+    ended_at: str | None
+    notes: str
+    source: str = Field(description="'app' for workouts logged in the app, 'import' for bulk imports")
+    import_batch: str | None
+    import_key: str | None
+    exercises: list[ExportExercise]
+
+
+class ExportExerciseInfo(BaseModel):
+    id: int
+    name: str
+    muscle: str
+    equipment: str
+
+
+class ExportRoutineItem(BaseModel):
+    name: str
+    sets: int
+    reps: int
+    rest_s: int
+
+
+class ExportRoutine(BaseModel):
+    user: str
+    name: str
+    items: list[ExportRoutineItem]
+
+
+class Export(BaseModel):
+    api_version: str
+    exported_at: str
+    users: list[str]
+    exercises: list[ExportExerciseInfo]
+    routines: list[ExportRoutine]
+    workouts: list[ExportWorkout]
+
+
+@app.get("/api/export.json", tags=["Data"], response_model=Export, summary="Export everything as JSON")
+def export_json(user: str | None = None, since: datetime | None = None):
+    """Finished workouts with their completed sets (oldest first), routines and the exercise catalogue.
+    Filter with `user` and/or `since` (ISO 8601, compared with `started_at`)."""
+    who = [check_user(user)] if user else users()
+    where, args = ["ended_at IS NOT NULL", f"user IN ({','.join('?' * len(who))})"], list(who)
+    if since:
+        where.append("started_at >= ?")
+        args.append(as_utc(since))
+    workouts = []
+    for w in q(f"SELECT * FROM workouts WHERE {' AND '.join(where)} ORDER BY started_at", args):
+        exs = []
+        for we in q("""SELECT we.exercise_id, e.name FROM workout_exercises we JOIN exercises e ON e.id = we.exercise_id
+                       WHERE workout_id = ? ORDER BY we.position""", (w["id"],)):
+            sets = q("SELECT weight, reps FROM sets WHERE workout_id = ? AND exercise_id = ? AND done = 1 ORDER BY position",
+                     (w["id"], we["exercise_id"]))
+            if sets:
+                exs.append({"name": we["name"], "sets": sets})
+        workouts.append({**w, "exercises": exs})
+    routines = [{"user": r["user"], "name": r["name"], "items": r["items"]}
+                for u in who for r in list_routines(u)]
+    return {"api_version": API_VERSION, "exported_at": now(), "users": who,
+            "exercises": q("SELECT id, name, muscle, equipment FROM exercises ORDER BY name COLLATE NOCASE"),
+            "routines": routines, "workouts": workouts}
+
+
+class ImportExercise(BaseModel):
+    name: str = Field(min_length=1, max_length=80, description="Matched case-insensitively to the catalogue")
+    muscle: str = Field("Other", description="Used only if the exercise has to be created")
+    equipment: str = Field("Other", description="Used only if the exercise has to be created")
+    sets: list[ExportSet] = Field(min_length=1)
+
+
+class ImportWorkout(BaseModel):
+    user: str
+    key: str = Field(min_length=1, max_length=120,
+                     description="Stable id from the source (e.g. '2026-03-04-notes'). Re-importing the same key is skipped.")
+    started_at: datetime = Field(description="ISO 8601. Without a timezone it is read as the Pi's local time.")
+    duration_min: int = Field(60, ge=1, le=600)
+    name: str = Field("Workout", max_length=60)
+    notes: str = ""
+    exercises: list[ImportExercise] = Field(min_length=1)
+
+
+class ImportRequest(BaseModel):
+    batch: str = Field(min_length=1, max_length=60, pattern=r"^[A-Za-z0-9._-]+$",
+                       description="Label for this import; used to list and undo it")
+    dry_run: bool = Field(True, description="Default true: validate and report only. Send false to write.")
+    workouts: list[ImportWorkout] = Field(min_length=1, max_length=5000)
+
+
+class ImportResult(BaseModel):
+    dry_run: bool
+    batch: str
+    workouts_created: int
+    sets_created: int
+    skipped_existing_keys: list[str]
+    new_exercises: list[str]
+    snapshot: str | None = Field(description="Database copy taken before writing (null on dry run)")
+
+
+class UndoRequest(BaseModel):
+    batch: str
+    dry_run: bool = True
+
+
+class UndoResult(BaseModel):
+    dry_run: bool
+    batch: str
+    workouts_deleted: int
+    sets_deleted: int
+    exercises_deleted: list[str]
+    snapshot: str | None
+
+
+class Batch(BaseModel):
+    batch: str
+    workouts: int
+    first: str
+    last: str
+    imported_users: list[str]
+
+
+def as_utc(dt: datetime) -> str:
+    if dt.tzinfo is None:
+        dt = dt.astimezone()  # naive = Pi local time (TZ from the Supervisor)
+    return dt.astimezone(UTC).isoformat(timespec="seconds")
+
+
+def snapshot(label: str) -> str:
+    """Consistent copy of the live database before a bulk write. Keeps the 10 most recent."""
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    path = db.DATA_DIR / f"pre-{label}-{stamp}.db"
+    with _lock:
+        dst = sqlite3.connect(path)
+        conn().backup(dst)
+        dst.close()
+    old = sorted(db.DATA_DIR.glob("pre-*.db"), key=lambda p: p.stat().st_mtime)
+    for p in old[:-10]:
+        p.unlink(missing_ok=True)
+    return path.name
+
+
+@app.post("/api/import", tags=["Data"], response_model=ImportResult, summary="Bulk import finished workouts")
+def import_workouts(body: ImportRequest):
+    """Creates finished workouts (marked `source = import`) with completed sets. Unknown exercises are created.
+    Dry run by default. Idempotent: a (user, key) that already exists is skipped, never overwritten."""
+    keys = [(w.user, w.key) for w in body.workouts]
+    if len(set(keys)) != len(keys):
+        raise HTTPException(422, "Duplicate (user, key) inside the request")
+    for w in body.workouts:
+        check_user(w.user)
+    catalogue = {e["name"].lower(): e for e in q("SELECT id, name FROM exercises")}
+    new_names, skipped, todo = {}, [], []
+    for w in body.workouts:
+        if q1("SELECT id FROM workouts WHERE user = ? AND import_key = ?", (w.user, w.key)):
+            skipped.append(w.key)
+            continue
+        todo.append(w)
+        for e in w.exercises:
+            name = e.name.strip()
+            if name.lower() not in catalogue and name.lower() not in new_names:
+                new_names[name.lower()] = e
+    result = {"dry_run": body.dry_run, "batch": body.batch, "workouts_created": len(todo),
+              "sets_created": sum(len(e.sets) for w in todo for e in w.exercises),
+              "skipped_existing_keys": skipped, "new_exercises": [e.name.strip() for e in new_names.values()],
+              "snapshot": None}
+    if body.dry_run or not todo:
+        return result
+    result["snapshot"] = snapshot(f"import-{body.batch}")
+    with _lock:
+        c = conn()
+        c.execute("BEGIN")
+        try:
+            for e in new_names.values():
+                c.execute("INSERT INTO exercises(name, muscle, equipment, created_by) VALUES (?,?,?,?)",
+                          (e.name.strip(), e.muscle, e.equipment, f"import:{body.batch}"))
+            ids = {r["name"].lower(): r["id"] for r in c.execute("SELECT id, name FROM exercises")}
+            for w in todo:
+                start = as_utc(w.started_at)
+                end = as_utc(w.started_at + timedelta(minutes=w.duration_min))
+                wid = c.execute("""INSERT INTO workouts(user, name, started_at, ended_at, notes, source, import_batch, import_key)
+                                   VALUES (?,?,?,?,?, 'import', ?, ?)""",
+                                (w.user, w.name, start, end, w.notes, body.batch, w.key)).lastrowid
+                merged: dict[int, list] = {}
+                for e in w.exercises:
+                    merged.setdefault(ids[e.name.strip().lower()], []).extend(e.sets)
+                for pos, (eid, sets) in enumerate(merged.items()):
+                    c.execute("INSERT INTO workout_exercises(workout_id, exercise_id, position) VALUES (?,?,?)", (wid, eid, pos))
+                    for i, st in enumerate(sets):
+                        c.execute("""INSERT INTO sets(workout_id, exercise_id, position, weight, reps, done, done_at)
+                                     VALUES (?,?,?,?,?,1,?)""", (wid, eid, i, st.weight, st.reps, end))
+            c.execute("COMMIT")
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
+    return result
+
+
+@app.get("/api/import/batches", tags=["Data"], response_model=list[Batch], summary="List import batches")
+def import_batches():
+    rows = q("""SELECT import_batch AS batch, COUNT(*) AS workouts, MIN(started_at) AS first, MAX(started_at) AS last,
+                       GROUP_CONCAT(DISTINCT user) AS u FROM workouts WHERE source = 'import'
+                GROUP BY import_batch ORDER BY MAX(id) DESC""")
+    return [{**r, "imported_users": (r.pop("u") or "").split(",")} for r in rows]
+
+
+@app.post("/api/import/undo", tags=["Data"], response_model=UndoResult, summary="Undo one import batch")
+def undo_import(body: UndoRequest):
+    """Deletes the workouts of one batch (only `source = import` rows) and exercises that batch created and nothing
+    else uses. Dry run by default; snapshots the database before deleting."""
+    wids = [r["id"] for r in q("SELECT id FROM workouts WHERE source = 'import' AND import_batch = ?", (body.batch,))]
+    if not wids:
+        raise HTTPException(404, f"No imported workouts in batch {body.batch!r}")
+    marks = ",".join("?" * len(wids))
+    n_sets = q1(f"SELECT COUNT(*) AS c FROM sets WHERE workout_id IN ({marks})", wids)["c"]
+    created = q("SELECT id, name FROM exercises WHERE created_by = ?", (f"import:{body.batch}",))
+    orphan = [e for e in created if not q1(f"""SELECT 1 FROM sets WHERE exercise_id = ? AND workout_id NOT IN ({marks})
+                                                UNION SELECT 1 FROM routine_items WHERE exercise_id = ?""",
+                                           (e["id"], *wids, e["id"]))]
+    result = {"dry_run": body.dry_run, "batch": body.batch, "workouts_deleted": len(wids), "sets_deleted": n_sets,
+              "exercises_deleted": [e["name"] for e in orphan], "snapshot": None}
+    if body.dry_run:
+        return result
+    result["snapshot"] = snapshot(f"undo-{body.batch}")
+    with _lock:
+        c = conn()
+        c.execute("BEGIN")
+        try:
+            c.execute(f"DELETE FROM workouts WHERE id IN ({marks})", wids)  # cascades to sets and workout_exercises
+            for e in orphan:
+                c.execute("DELETE FROM exercises WHERE id = ?", (e["id"],))
+            c.execute("COMMIT")
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
+    return result

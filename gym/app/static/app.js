@@ -36,10 +36,15 @@ const parseNum = (v) => { const n = parseFloat(String(v).replace(",", ".")); ret
 const num = (n) => (Math.round(n * 100) / 100).toLocaleString("en", { maximumFractionDigits: 2, useGrouping: false });
 const kg = (n) => num(n) + " kg";
 const e1rm = (w, r) => (r <= 0 || w <= 0 ? 0 : r === 1 || r > 12 ? w : Math.round(w * (1 + r / 30) * 10) / 10);
-const fmtDate = (iso) => new Date(iso).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const fmtDate = (iso) => {
+  const d = new Date(iso);
+  const opts = { weekday: "short", day: "numeric", month: "short" };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return d.toLocaleDateString("en-GB", opts);
+};
 const fmtTime = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const mins = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 60000));
-const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
+const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`);
 const load = (w) => (w > 0 ? num(w) : "BW");
 const setsText = (sets) => sets.map((s) => `${load(s.weight)}×${s.reps}`).join("   ");
 const ago = (iso) => {
@@ -306,7 +311,7 @@ async function viewWorkout(id) {
     view.innerHTML = `
       <div class="wo-head spread">
         <div style="flex:1;min-width:0"><input class="wo-title" id="wname" value="${esc(w.name)}" aria-label="Workout name">
-          <div class="small muted">${fmtDate(w.started_at)}, ${live ? `<span id="clock"></span>` : dur(mins(w.started_at, w.ended_at))}</div></div>
+          <div class="small muted">${fmtDate(w.started_at)}, ${live ? `<span id="clock"></span>` : dur(mins(w.started_at, w.ended_at))}${w.source === "import" ? `, imported (${esc(w.import_batch)})` : ""}</div></div>
         ${live ? `<button class="btn btn-ok" data-finish>Finish</button>` : `<a class="btn" href="#/history">Close</a>`}
       </div>
       ${w.exercises.map((e) => `
@@ -443,7 +448,7 @@ async function viewHistory() {
   const list = await api(`workouts?user=${U()}&limit=200`);
   view.innerHTML = `<h1>History</h1>` + (list.length ? `<div class="list">` + list.map((w) => `
     <a class="item" href="#/workout/${w.id}">
-      <div class="spread"><span class="item-title">${esc(w.name)}</span><span class="small muted">${fmtDate(w.started_at)}</span></div>
+      <div class="spread"><span class="item-title">${esc(w.name)}${w.source === "import" ? ` <span class="chip">Imported</span>` : ""}</span><span class="small muted">${fmtDate(w.started_at)}</span></div>
       <div class="item-sub">${dur(mins(w.started_at, w.ended_at))}, ${w.sets} sets, ${kg(w.volume)} lifted</div>
       <div class="small" style="margin-top:4px">${esc(w.exercise_names.join(", "))}</div></a>`).join("") + `</div>`
     : `<p class="muted">Finished workouts show up here.</p><a class="btn btn-primary" href="#/">Start a workout</a>`);
