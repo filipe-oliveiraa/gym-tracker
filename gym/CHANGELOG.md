@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.0
+### Features
+- Start the next routine from Home after a workout; add a forgotten workout to a past day
+
 ## 0.17.0
 ### Features
 - Favourites with categories, usual foods per meal with one-tap add, recipes, MyFitnessPal-style search
