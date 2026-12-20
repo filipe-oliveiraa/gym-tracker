@@ -95,8 +95,8 @@ tr.done .plate { background: var(--green); border-color: var(--green); color: #f
   background: var(--steel); border-radius: 16px; overflow: hidden; z-index: 20; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
 .rest-fill { position: absolute; inset: 0; background: var(--blue); transform-origin: left; }
 .rest-inner { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px; }
-.rest-time { flex: 1; text-align: center; font-size: 34px; font-weight: 800; color: #fff; line-height: 1; }
-.rest-btn { background: rgba(0, 0, 0, .25); color: #fff; min-width: 58px; }
+.rest-time { flex: 1; min-width: 0; text-align: center; font-size: 34px; font-weight: 800; color: #fff; line-height: 1; }
+.rest-btn { background: rgba(0, 0, 0, .25); color: #fff; min-width: 52px; padding: 10px 8px; flex: none; }
 .rest.over .rest-fill { background: var(--green); transform: none !important; }
 
 /* tabs */
@@ -145,9 +145,9 @@ textarea { font: inherit; color: var(--chalk); background: var(--rubber); border
 .plate-chip { flex: none; display: flex; align-items: center; justify-content: center; width: 30px; height: var(--h);
   background: var(--c); color: var(--t); border-radius: 5px; font-size: 12px; font-weight: 800; writing-mode: vertical-rl; }
 .sets.uni td.in { width: 60px; }
-.sets.uni td.in:nth-of-type(3) { width: 72px; }
+.sets.uni td.in:nth-of-type(2) { width: 72px; }
 .rest-time small { display: block; font-size: 12px; font-weight: 600; opacity: .9; margin-top: 3px; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; max-width: 46vw; margin-inline: auto; }
+  overflow: hidden; text-overflow: ellipsis; }
 /* the set to do next: blue ring on its plate, so the eye lands there after resting */
 .sets tr.next .plate { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(46, 111, 216, .25); }
 .pulse { animation: pulse 1.2s ease-in-out 3; }
@@ -186,3 +186,12 @@ details summary { cursor: pointer; padding: 8px 0; }
 .ex.ss { border-left: 3px solid var(--blue); padding-left: 12px; margin-left: -15px; }
 .ex.ss-joined { border-bottom-color: transparent; padding-bottom: 0; }
 .ss-label { color: var(--blue); font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+/* RIR cell and picker */
+.sets td.rir { width: 40px; }
+.sets td.rir button { background: transparent; color: var(--dust); min-width: 36px; min-height: var(--tap); padding: 0; font-weight: 600; }
+.sets td.rir button.set { color: var(--chalk); font-weight: 800; }
+.rir-pick { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.rir-pick .btn { padding: 0; min-height: 48px; font-size: 18px; }
+/* drop sets hang under the set they continue */
+.sets tr.drop td.n .setno { color: var(--blue); font-size: 18px; display: inline-flex; align-items: center; justify-content: center; }
+.sets tr.drop td.in input { font-size: 17px; }

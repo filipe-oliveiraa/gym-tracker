@@ -694,7 +694,8 @@
             "default": "normal",
             "enum": [
               "normal",
-              "warmup"
+              "warmup",
+              "drop"
             ],
             "title": "Kind",
             "type": "string"
@@ -719,6 +720,20 @@
             ],
             "description": "Right side reps, unilateral exercises only",
             "title": "Reps R"
+          },
+          "rir": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reps in reserve left",
+            "title": "Rir"
           },
           "weight": {
             "description": "kg, as the exercise's weight_mode says; 0 means bodyweight",
@@ -1452,6 +1467,14 @@
             "title": "Rest S",
             "type": "integer"
           },
+          "rir_plan": {
+            "default": "",
+            "description": "Target RIR per set, e.g. '2,2,0,0,0'; one value applies to every set; empty = none",
+            "maxLength": 60,
+            "pattern": "^[0-9 ,]*$",
+            "title": "Rir Plan",
+            "type": "string"
+          },
           "sets": {
             "default": 3,
             "maximum": 20.0,
@@ -1468,6 +1491,18 @@
       },
       "SetIn": {
         "properties": {
+          "drop_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set id: add a drop set right after it (lower weight, to failure)",
+            "title": "Drop After"
+          },
           "exercise_id": {
             "title": "Exercise Id",
             "type": "integer"
@@ -1502,7 +1537,8 @@
               {
                 "enum": [
                   "normal",
-                  "warmup"
+                  "warmup",
+                  "drop"
                 ],
                 "type": "string"
               },
@@ -1510,7 +1546,7 @@
                 "type": "null"
               }
             ],
-            "description": "Warm-up sets never count for records or volume",
+            "description": "Warm-up and drop sets never count for records; warm-ups are also left out of volume",
             "title": "Kind"
           },
           "reps": {
@@ -1540,6 +1576,34 @@
             ],
             "description": "Right side reps (unilateral exercises only)",
             "title": "Reps R"
+          },
+          "rir": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": -1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reps in reserve actually left; -1 clears it",
+            "title": "Rir"
+          },
+          "target_rir": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": -1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Planned RIR for this set; -1 clears it",
+            "title": "Target Rir"
           },
           "weight": {
             "anyOf": [
@@ -1757,7 +1821,7 @@
   "info": {
     "description": "Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
     "title": "Gym Tracker API",
-    "version": "1.5.0"
+    "version": "1.6.0"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -154,7 +154,8 @@ def test_import_write_idempotent_and_visible(client, tmp_path):
     # a set logged in the app afterwards pre-fills from the imported history and can beat it
     w = client.post("/api/workouts", json={"user": "Filipe"}).json()
     w = client.post(f"/api/workouts/{w['id']}/exercises", json={"exercise_id": bench}).json()
-    assert w["exercises"][0]["previous"][0] == {"weight": 70, "reps": 8, "reps_r": None, "kind": "normal"}
+    assert w["exercises"][0]["previous"][0] == {"weight": 70, "reps": 8, "reps_r": None, "kind": "normal", "target_rir": None,
+                                                "rir": None}
 
 
 def test_import_validation(client):
@@ -200,7 +201,7 @@ def test_export_json(client):
     f = client.get("/api/export.json", params={"user": "Filipe", "since": "2026-03-04T00:00:00Z"}).json()
     assert {w["source"] for w in f["workouts"]} == {"import", "app"} and len(f["workouts"]) == 2
     app_w = next(w for w in f["workouts"] if w["source"] == "app")
-    sets = [{"weight": 80, "reps": r, "reps_r": None, "kind": "normal"} for r in (5, 4)]
+    sets = [{"weight": 80, "reps": r, "reps_r": None, "kind": "normal", "rir": None} for r in (5, 4)]
     assert app_w["exercises"] == [{"name": "Bench Press", "sets": sets}]
     assert client.get("/api/export.json", params={"user": "Mallory"}).status_code == 400
 
@@ -301,7 +302,7 @@ def test_import_unilateral(client):
     exp = client.get("/api/export.json", params={"user": "Filipe"}).json()
     info = next(e for e in exp["exercises"] if e["name"] == "Cossack Squat")
     assert info["unilateral"] is True and info["weight_mode"] == "each"
-    assert exp["workouts"][0]["exercises"][0]["sets"] == [{"weight": 8, "reps": 6, "reps_r": 5, "kind": "normal"}]
+    assert exp["workouts"][0]["exercises"][0]["sets"] == [{"weight": 8, "reps": 6, "reps_r": 5, "kind": "normal", "rir": None}]
 
 
 # ---------- nutrition ----------
@@ -494,3 +495,54 @@ def test_supersets(client):
     assert [e["superset"] for e in w["exercises"]] == [curl, curl]
     w = client.patch(f"/api/workouts/{w['id']}/exercises/{curl}", json={"superset_next": False}).json()
     assert [e["superset"] for e in w["exercises"]] == [None, None]
+
+
+
+# ---------- RIR and drop sets ----------
+
+def test_rir_plan_from_routine_and_carry_over(client):
+    squat = ex_id(client, "Squat")
+    r = client.post("/api/routines", json={"user": "Filipe", "name": "Legs", "items": [
+        {"exercise_id": squat, "sets": 5, "reps": 6, "rir_plan": "2 2 0"}]}).json()
+    assert r["items"][0]["rir_plan"] == "2,2,0"
+    w = client.post("/api/workouts", json={"user": "Filipe", "routine_id": r["id"]}).json()
+    sets = w["exercises"][0]["sets"]
+    assert [x["target_rir"] for x in sets] == [2, 2, 0, 0, 0]   # the last value repeats
+    for x in sets:
+        client.patch(f"/api/sets/{x['id']}", json={"weight": 100, "reps": 6, "done": True})
+    r1 = client.patch(f"/api/sets/{sets[0]['id']}", json={"rir": 3}).json()["set"]
+    assert r1["rir"] == 3 and r1["target_rir"] == 2
+    w = client.get(f"/api/workouts/{w['id']}").json()
+    assert [x["rir"] for x in w["exercises"][0]["sets"]] == [3, 2, 0, 0, 0]  # ticked without RIR = target hit
+    client.patch(f"/api/workouts/{w['id']}", json={"finish": True})
+    # Without a routine, next time keeps the same plan
+    w2 = client.post("/api/workouts", json={"user": "Filipe"}).json()
+    w2 = client.post(f"/api/workouts/{w2['id']}/exercises", json={"exercise_id": squat}).json()
+    assert [x["target_rir"] for x in w2["exercises"][0]["sets"]] == [2, 2, 0, 0, 0]
+    sid = w2["exercises"][0]["sets"][0]["id"]
+    assert client.patch(f"/api/sets/{sid}", json={"target_rir": -1}).json()["set"]["target_rir"] is None
+    assert client.post("/api/routines", json={"user": "Filipe", "name": "Bad", "items": [
+        {"exercise_id": squat, "rir_plan": "2;x"}]}).status_code == 422
+
+
+def test_drop_sets(client):
+    curl = ex_id(client, "Dumbbell Curl")
+    w = client.post("/api/workouts", json={"user": "Sofia"}).json()
+    w = client.post(f"/api/workouts/{w['id']}/exercises", json={"exercise_id": curl}).json()
+    w = client.post("/api/sets", json={"workout_id": w["id"], "exercise_id": curl}).json()
+    s1, s2 = w["exercises"][0]["sets"]
+    client.patch(f"/api/sets/{s1['id']}", json={"weight": 14, "reps": 10, "done": True, "rir": 0})
+    w = client.post("/api/sets", json={"workout_id": w["id"], "exercise_id": curl, "drop_after": s1["id"]}).json()
+    w = client.post("/api/sets", json={"workout_id": w["id"], "exercise_id": curl, "drop_after": s1["id"]}).json()
+    sets = w["exercises"][0]["sets"]
+    assert [(x["kind"], x["weight"]) for x in sets] == [("normal", 14), ("drop", 11), ("drop", 9), ("normal", 0)]
+    assert sets[1]["target_rir"] == 0 and sets[3]["id"] == s2["id"]       # drops sit between set 1 and set 2
+    r = client.patch(f"/api/sets/{sets[1]['id']}", json={"weight": 30, "reps": 20, "done": True}).json()
+    assert r["prs"] == [] and r["set"]["rir"] == 0                        # drops never make records
+    client.patch(f"/api/sets/{sets[2]['id']}", json={"reps": 6, "done": True})
+    client.patch(f"/api/workouts/{w['id']}", json={"finish": True})
+    hist = client.get("/api/workouts", params={"user": "Sofia"}).json()[0]
+    assert hist["volume"] == 2 * (14 * 10 + 30 * 20 + 9 * 6)              # drops count for volume (x2: per dumbbell)
+    w2 = client.post("/api/workouts", json={"user": "Sofia"}).json()
+    w2 = client.post(f"/api/workouts/{w2['id']}/exercises", json={"exercise_id": curl}).json()
+    assert [x["kind"] for x in w2["exercises"][0]["sets"]] == ["normal", "drop", "drop"]

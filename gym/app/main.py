@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "1.5.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "1.6.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 TAGS = [
     {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
     {"name": "Exercises", "description": "Shared exercise catalogue and per-person statistics."},
@@ -273,7 +273,7 @@ def patch_exercise(exercise_id: int, body: ExercisePatch):
 
 def done_sets(user, exercise_id, exclude_workout=None):
     return q("""SELECT s.weight, s.reps, s.reps_r, s.workout_id, w.started_at FROM sets s JOIN workouts w ON w.id = s.workout_id
-                WHERE w.user = ? AND s.exercise_id = ? AND s.done = 1 AND s.kind != 'warmup' AND w.id IS NOT ?
+                WHERE w.user = ? AND s.exercise_id = ? AND s.done = 1 AND s.kind = 'normal' AND w.id IS NOT ?
                 ORDER BY w.started_at, s.position""", (user, exercise_id, exclude_workout))
 
 
@@ -320,6 +320,18 @@ class RoutineItem(BaseModel):
     sets: int = Field(3, ge=1, le=20)
     reps: int = Field(10, ge=1, le=100)
     rest_s: int = Field(120, ge=0, le=900)
+    rir_plan: str = Field("", max_length=60, pattern=r"^[0-9 ,]*$",
+                          description="Target RIR per set, e.g. '2,2,0,0,0'; one value applies to every set; empty = none")
+
+
+def parse_plan(plan):
+    vals = [int(x) for x in plan.replace(",", " ").split() if x.strip().isdigit()]
+    return [min(v, 10) for v in vals]
+
+
+def plan_for(plan, i):
+    vals = parse_plan(plan or "")
+    return (vals[i] if i < len(vals) else vals[-1]) if vals else None
 
 
 class RoutineIn(BaseModel):
@@ -332,7 +344,7 @@ def routine_full(rid):
     r = q1("SELECT * FROM routines WHERE id = ?", (rid,))
     if not r:
         raise HTTPException(404)
-    r["items"] = q("""SELECT ri.exercise_id, ri.sets, ri.reps, ri.rest_s, e.name FROM routine_items ri
+    r["items"] = q("""SELECT ri.exercise_id, ri.sets, ri.reps, ri.rest_s, ri.rir_plan, e.name FROM routine_items ri
                       JOIN exercises e ON e.id = ri.exercise_id WHERE routine_id = ? ORDER BY position""", (rid,))
     return r
 
@@ -345,8 +357,9 @@ def list_routines(user: str):
 def save_items(rid, items):
     ex("DELETE FROM routine_items WHERE routine_id = ?", (rid,))
     for i, it in enumerate(items):
-        ex("INSERT INTO routine_items(routine_id, exercise_id, position, sets, reps, rest_s) VALUES (?,?,?,?,?,?)",
-           (rid, it.exercise_id, i, it.sets, it.reps, it.rest_s))
+        plan = ",".join(str(v) for v in parse_plan(it.rir_plan))
+        ex("INSERT INTO routine_items(routine_id, exercise_id, position, sets, reps, rest_s, rir_plan) VALUES (?,?,?,?,?,?,?)",
+           (rid, it.exercise_id, i, it.sets, it.reps, it.rest_s, plan))
 
 
 @app.post("/api/routines", tags=["Routines"])
@@ -393,13 +406,17 @@ class AddExercise(BaseModel):
 class SetIn(BaseModel):
     workout_id: int
     exercise_id: int
+    drop_after: int | None = Field(None, description="Set id: add a drop set right after it (lower weight, to failure)")
 
 
 class SetPatch(BaseModel):
     weight: float | None = Field(None, ge=0, le=1000)
     reps: int | None = Field(None, ge=0, le=1000, description="Reps; on unilateral exercises the left side")
     reps_r: int | None = Field(None, ge=0, le=1000, description="Right side reps (unilateral exercises only)")
-    kind: Literal["normal", "warmup"] | None = Field(None, description="Warm-up sets never count for records or volume")
+    kind: Literal["normal", "warmup", "drop"] | None = Field(None, description="Warm-up and drop sets never count for records; "
+                                                                             "warm-ups are also left out of volume")
+    rir: int | None = Field(None, ge=-1, le=10, description="Reps in reserve actually left; -1 clears it")
+    target_rir: int | None = Field(None, ge=-1, le=10, description="Planned RIR for this set; -1 clears it")
     done: bool | None = None
 
 
@@ -410,7 +427,7 @@ def last_session(user, exercise_id, workout_id):
                  ORDER BY w.started_at DESC, w.id DESC LIMIT 1""", (user, exercise_id, workout_id))
     if not last:
         return []
-    return q("""SELECT weight, reps, reps_r, kind FROM sets WHERE workout_id = ? AND exercise_id = ? AND done = 1
+    return q("""SELECT weight, reps, reps_r, kind, target_rir, rir FROM sets WHERE workout_id = ? AND exercise_id = ? AND done = 1
                 ORDER BY position""", (last["id"], exercise_id))
 
 
@@ -422,7 +439,7 @@ def last_note(user, exercise_id, workout_id):
     return r["note"] if r else ""
 
 
-def add_exercise_to(workout, exercise_id, n_sets=1, reps=None, rest_s=120):
+def add_exercise_to(workout, exercise_id, n_sets=1, reps=None, rest_s=120, rir_plan=""):
     wid = workout["id"]
     pos = q1("SELECT COALESCE(MAX(position) + 1, 0) AS p FROM workout_exercises WHERE workout_id = ?", (wid,))["p"]
     ex("INSERT OR IGNORE INTO workout_exercises(workout_id, exercise_id, position, rest_s) VALUES (?,?,?,?)",
@@ -435,8 +452,10 @@ def add_exercise_to(workout, exercise_id, n_sets=1, reps=None, rest_s=120):
         left = reps if reps and not prev else p["reps"]
         right = (p["reps_r"] if p["reps_r"] is not None else left) if uni else None
         kind = p.get("kind", "normal") if prev and i < len(prev) else "normal"
-        ex("INSERT INTO sets(workout_id, exercise_id, position, weight, reps, reps_r, kind) VALUES (?,?,?,?,?,?,?)",
-           (wid, exercise_id, start + i, p["weight"], left, right, kind))
+        # Target RIR: the routine's plan wins, else what was planned last time
+        target = plan_for(rir_plan, i) if rir_plan else (p.get("target_rir") if prev and i < len(prev) else None)
+        ex("""INSERT INTO sets(workout_id, exercise_id, position, weight, reps, reps_r, kind, target_rir)
+              VALUES (?,?,?,?,?,?,?,?)""", (wid, exercise_id, start + i, p["weight"], left, right, kind, target))
 
 
 def workout_full(wid):
@@ -448,12 +467,12 @@ def workout_full(wid):
                           e.unilateral
                    FROM workout_exercises we
                    JOIN exercises e ON e.id = we.exercise_id WHERE workout_id = ? ORDER BY we.position""", (wid,)):
-        we["sets"] = q("""SELECT id, position, weight, reps, reps_r, done, kind FROM sets
+        we["sets"] = q("""SELECT id, position, weight, reps, reps_r, done, kind, target_rir, rir FROM sets
                           WHERE workout_id = ? AND exercise_id = ? ORDER BY position""", (wid, we["exercise_id"]))
         we["previous"] = last_session(w["user"], we["exercise_id"], wid)
         we["last_note"] = last_note(w["user"], we["exercise_id"], wid)
         best = q1("""SELECT MAX(s.weight) AS m FROM sets s JOIN workouts x ON x.id = s.workout_id
-                     WHERE x.user = ? AND s.exercise_id = ? AND s.done = 1 AND s.kind != 'warmup' AND x.id != ?""",
+                     WHERE x.user = ? AND s.exercise_id = ? AND s.done = 1 AND s.kind = 'normal' AND x.id != ?""",
                   (w["user"], we["exercise_id"], wid))
         we["best_weight"] = best["m"] or 0
         w["exercises"].append(we)
@@ -500,7 +519,7 @@ def start_workout(body: WorkoutIn):
                  (body.user, name, body.routine_id, now()))
         w = q1("SELECT * FROM workouts WHERE id = ?", (wid,))
         for it in (routine or {}).get("items", []):
-            add_exercise_to(w, it["exercise_id"], it["sets"], it["reps"], it["rest_s"])
+            add_exercise_to(w, it["exercise_id"], it["sets"], it["reps"], it["rest_s"], it["rir_plan"])
     return workout_full(wid)
 
 
@@ -593,10 +612,31 @@ def add_set(body: SetIn):
     we = next((e for e in w["exercises"] if e["exercise_id"] == body.exercise_id), None)
     if not we:
         raise HTTPException(404, "Exercise not in workout")
-    last = we["sets"][-1] if we["sets"] else {"weight": 0, "reps": 0, "reps_r": None, "position": -1}
+    if body.drop_after is not None:
+        parent = next((x for x in we["sets"] if x["id"] == body.drop_after), None)
+        if not parent:
+            raise HTTPException(404, "Set not in this exercise")
+        # After the parent and any drops already chained to it
+        after = parent
+        for x in we["sets"]:
+            if x["position"] > after["position"] and x["kind"] == "drop":
+                after = x
+            elif x["position"] > after["position"]:
+                break
+        step = 1 if we["weight_mode"] == "each" else 2.5
+        weight = max(0, round(after["weight"] * 0.8 / step) * step)
+        right = 0 if we["unilateral"] else None
+        with _lock:
+            ex("UPDATE sets SET position = position + 1 WHERE workout_id = ? AND exercise_id = ? AND position > ?",
+               (body.workout_id, body.exercise_id, after["position"]))
+            ex("""INSERT INTO sets(workout_id, exercise_id, position, weight, reps, reps_r, kind, target_rir)
+                  VALUES (?,?,?,?,0,?,'drop',0)""", (body.workout_id, body.exercise_id, after["position"] + 1, weight, right))
+        return workout_full(body.workout_id)
+    last = we["sets"][-1] if we["sets"] else {"weight": 0, "reps": 0, "reps_r": None, "position": -1, "target_rir": None}
     right = (last["reps_r"] if last["reps_r"] is not None else last["reps"]) if we["unilateral"] else None
-    ex("INSERT INTO sets(workout_id, exercise_id, position, weight, reps, reps_r) VALUES (?,?,?,?,?,?)",
-       (body.workout_id, body.exercise_id, last["position"] + 1, last["weight"], last["reps"], right))
+    ex("INSERT INTO sets(workout_id, exercise_id, position, weight, reps, reps_r, target_rir) VALUES (?,?,?,?,?,?,?)",
+       (body.workout_id, body.exercise_id, last["position"] + 1, last["weight"], last["reps"], right,
+        last.get("target_rir") if last.get("kind", "normal") == "normal" else None))
     return workout_full(body.workout_id)
 
 
@@ -614,11 +654,18 @@ def patch_set(sid: int, body: SetPatch):
             ex("UPDATE sets SET reps_r = ? WHERE id = ?", (body.reps_r, sid))
         if body.kind is not None:
             ex("UPDATE sets SET kind = ? WHERE id = ?", (body.kind, sid))
+        for col in ("rir", "target_rir"):
+            v = getattr(body, col)
+            if v is not None:
+                ex(f"UPDATE sets SET {col} = ? WHERE id = ?", (None if v < 0 else v, sid))
+        # Ticking a set without an RIR means the target was hit
+        if body.done and body.rir is None:
+            ex("UPDATE sets SET rir = target_rir WHERE id = ? AND rir IS NULL", (sid,))
         if body.done is not None:
             ex("UPDATE sets SET done = ?, done_at = ? WHERE id = ?", (int(body.done), now() if body.done else None, sid))
     s = q1("SELECT * FROM sets WHERE id = ?", (sid,))
     prs = []
-    if s["done"] and s["kind"] != "warmup":
+    if s["done"] and s["kind"] == "normal":
         history = done_sets(q1("SELECT user FROM workouts WHERE id = ?", (s["workout_id"],))["user"],
                             s["exercise_id"], exclude_workout=s["workout_id"])
         prs = records_for(s["weight"], eff_reps(s), history)
@@ -691,12 +738,12 @@ def get_summary(user: str):
 @app.get("/api/export.csv", tags=["Progress"])
 def export_csv(user: str):
     rows = q("""SELECT w.started_at, w.name AS workout, e.name AS exercise, s.position + 1 AS set_number,
-                       s.weight, s.reps, s.reps_r AS reps_right, s.kind FROM sets s JOIN workouts w ON w.id = s.workout_id
+                       s.weight, s.reps, s.reps_r AS reps_right, s.kind, s.rir FROM sets s JOIN workouts w ON w.id = s.workout_id
                 JOIN exercises e ON e.id = s.exercise_id WHERE w.user = ? AND s.done = 1
                 ORDER BY w.started_at, s.exercise_id, s.position""", (user,))
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=["started_at", "workout", "exercise", "set_number", "weight", "reps", "reps_right",
-                                             "kind"])
+                                             "kind", "rir"])
     writer.writeheader()
     writer.writerows(rows)
     return Response(buf.getvalue(), media_type="text/csv",
@@ -715,7 +762,8 @@ class ExportSet(BaseModel):
     weight: float = Field(ge=0, le=1000, description="kg, as the exercise's weight_mode says; 0 means bodyweight")
     reps: int = Field(ge=1, le=1000, description="Reps; on unilateral exercises the left side")
     reps_r: int | None = Field(None, ge=1, le=1000, description="Right side reps, unilateral exercises only")
-    kind: Literal["normal", "warmup"] = "normal"
+    kind: Literal["normal", "warmup", "drop"] = "normal"
+    rir: int | None = Field(None, ge=0, le=10, description="Reps in reserve left")
 
 
 class ExportExercise(BaseModel):
@@ -817,7 +865,7 @@ def export_json(user: str | None = None, since: datetime | None = None):
         exs = []
         for we in q("""SELECT we.exercise_id, e.name FROM workout_exercises we JOIN exercises e ON e.id = we.exercise_id
                        WHERE workout_id = ? ORDER BY we.position""", (w["id"],)):
-            sets = q("""SELECT weight, reps, reps_r, kind FROM sets WHERE workout_id = ? AND exercise_id = ? AND done = 1
+            sets = q("""SELECT weight, reps, reps_r, kind, rir FROM sets WHERE workout_id = ? AND exercise_id = ? AND done = 1
                         ORDER BY position""", (w["id"], we["exercise_id"]))
             if sets:
                 exs.append({"name": we["name"], "sets": sets})
@@ -972,9 +1020,9 @@ def import_workouts(body: ImportRequest):
                 for pos, (eid, sets) in enumerate(merged.items()):
                     c.execute("INSERT INTO workout_exercises(workout_id, exercise_id, position) VALUES (?,?,?)", (wid, eid, pos))
                     for i, st in enumerate(sets):
-                        c.execute("""INSERT INTO sets(workout_id, exercise_id, position, weight, reps, reps_r, kind, done,
-                                                      done_at) VALUES (?,?,?,?,?,?,?,1,?)""",
-                                  (wid, eid, i, st.weight, st.reps, st.reps_r, st.kind, end))
+                        c.execute("""INSERT INTO sets(workout_id, exercise_id, position, weight, reps, reps_r, kind, rir,
+                                                      done, done_at) VALUES (?,?,?,?,?,?,?,?,1,?)""",
+                                  (wid, eid, i, st.weight, st.reps, st.reps_r, st.kind, st.rir, end))
             c.execute("COMMIT")
         except Exception:
             c.execute("ROLLBACK")

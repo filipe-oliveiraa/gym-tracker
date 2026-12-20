@@ -139,7 +139,8 @@ def main():
                 page.locator(".pick", has_text=name).first.click()
             curl = page.locator("section.ex", has_text="Dumbbell Curl")
             tri = page.locator("section.ex", has_text="Triceps Pushdown")
-            curl.get_by_role("button", name="Superset with next").click()
+            curl.get_by_role("button", name="More for Dumbbell Curl").click()
+            page.locator(".sheet").get_by_role("button", name="Superset with Triceps Pushdown").click()
             expect(page.locator(".ss-label")).to_contain_text("Superset")
             curl.get_by_label("Weight, set 1").fill("12")
             curl.get_by_label("Reps, set 1").fill("10")
@@ -150,8 +151,18 @@ def main():
             tri.get_by_label("Reps, set 1").fill("12")
             tri.get_by_label("Set 1 done").click()
             expect(page.locator("#rest")).to_be_visible()                     # rest after the round
+            # RIR: pick what was left on set 1, then a drop set straight after it (no rest in between)
+            curl.get_by_label("Reps in reserve, set 1").click()
+            page.locator('.sheet [data-f="rir"][data-v="0"]').click()
+            expect(curl.get_by_label("Reps in reserve, set 1")).to_have_text("0")
+            curl.get_by_role("button", name="Drop set").click()
+            expect(curl.locator("tr.drop")).to_have_count(1)
+            expect(curl.locator("tr.drop [data-f='weight']")).to_have_value("10")   # 12 kg x 0.8, per dumbbell steps
+            expect(page.locator("#rest")).to_be_hidden()
+            curl.locator("tr.drop [data-f='reps']").fill("6")
+            curl.locator("tr.drop button.plate").click()
             curl.get_by_role("button", name="Add set").click()
-            curl.locator("button.setno").nth(1).click()                       # mark set 2 as warm-up
+            curl.locator("button.setno").nth(1).click()                       # mark the new set as warm-up
             expect(curl.locator("tr.warm")).to_have_count(1)
             curl.locator(".ex-note").fill("Seat 3")
             curl.locator(".ex-note").blur()

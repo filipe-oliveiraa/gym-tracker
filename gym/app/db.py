@@ -169,6 +169,13 @@ MIGRATIONS: list[tuple[int, str]] = [
         ALTER TABLE workout_exercises ADD COLUMN note TEXT NOT NULL DEFAULT '';
         ALTER TABLE workout_exercises ADD COLUMN superset INTEGER
     """),
+    # RIR (reps in reserve): a target per set (from the routine plan or last time) and what was actually left.
+    # Drop sets are sets of kind 'drop' placed right after the set they continue.
+    (7, """
+        ALTER TABLE sets ADD COLUMN target_rir INTEGER;
+        ALTER TABLE sets ADD COLUMN rir INTEGER;
+        ALTER TABLE routine_items ADD COLUMN rir_plan TEXT NOT NULL DEFAULT ''
+    """),
 ]
 
 

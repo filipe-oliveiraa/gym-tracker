@@ -47,7 +47,8 @@ const mins = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 6000
 const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`);
 const load = (w) => (w > 0 ? num(w) : "BW");
 const repsText = (s) => (s.reps_r != null ? `${s.reps}/${s.reps_r}` : `${s.reps}`);
-const setsText = (sets) => sets.map((s) => `${s.kind === "warmup" ? "W " : ""}${load(s.weight)}×${repsText(s)}`).join("   ");
+// "W" warm-up, "↓" drop set, "@2" = 2 reps in reserve
+const setsText = (sets) => sets.map((s) => `${s.kind === "warmup" ? "W " : s.kind === "drop" ? "↓" : ""}${load(s.weight)}×${repsText(s)}${s.rir != null ? ` @${s.rir}` : ""}`).join("   ");
 const effReps = (s) => (s.reps_r != null ? Math.min(s.reps, s.reps_r) : s.reps);
 // How the weight is read, shown under the exercise name
 const loadHint = (e) => [e.weight_mode === "each" ? (e.equipment === "Dumbbell" ? "kg per dumbbell" : "kg per side") : "",
@@ -391,23 +392,24 @@ async function viewWorkout(id) {
           ${e.superset && (ei === 0 || w.exercises[ei - 1].superset !== e.superset) ? `<div class="ss-label">Superset, one set of each, then rest</div>` : ""}
           <div class="spread"><a class="ex-name" href="#/exercise/${e.exercise_id}">${esc(e.name)}</a>
             <div class="row">${e.equipment === "Barbell" ? `<button class="btn btn-sm" data-plates="${e.exercise_id}">Plates</button>` : ""}
-            <button class="icon-btn" data-rmex="${e.exercise_id}" aria-label="Remove ${esc(e.name)}">✕</button></div></div>
+            <button class="icon-btn" data-menu="${e.exercise_id}" aria-label="More for ${esc(e.name)}">⋯</button></div></div>
           ${loadHint(e) ? `<div class="ex-last">${loadHint(e)}</div>` : ""}
           <div class="ex-last">${e.previous.length ? `Last time ${setsText(e.previous)}` : "First time logging this one"}</div>
           ${e.last_note && !e.note ? `<div class="ex-last">Last note: ${esc(e.last_note)}</div>` : ""}
-          <table class="sets${e.unilateral ? " uni" : ""}"><thead><tr><th>Set</th><th>Last</th><th>kg</th>${e.unilateral ? "<th>Left</th><th>Right</th>" : "<th>Reps</th>"}<th><span class="sr">Done</span></th></tr></thead><tbody>
-          ${e.sets.map((s, i) => { const label = s.kind === "warmup" ? "W" : String(++n); return `<tr class="${s.done ? "done" : ""}${s.kind === "warmup" ? " warm" : ""}" data-set="${s.id}">
-            <td class="n"><button class="setno" data-kind aria-label="Set ${label}: tap to mark as warm-up or working set">${label}</button></td>
-            <td class="prev">${e.previous[i] ? `<button data-copy="${i}" aria-label="Use last time">${load(e.previous[i].weight)}×${repsText(e.previous[i])}</button>` : "–"}</td>
+          <table class="sets${e.unilateral ? " uni" : ""}"><thead><tr><th>Set</th>${e.unilateral ? "" : "<th>Last</th>"}<th>kg</th>${e.unilateral ? "<th>Left</th><th>Right</th>" : "<th>Reps</th>"}<th>RIR</th><th><span class="sr">Done</span></th></tr></thead><tbody>
+          ${e.sets.map((s, i) => { const label = s.kind === "warmup" ? "W" : s.kind === "drop" ? "↓" : String(++n); return `<tr class="${s.done ? "done" : ""}${s.kind === "warmup" ? " warm" : ""}${s.kind === "drop" ? " drop" : ""}" data-set="${s.id}">
+            <td class="n">${s.kind === "drop" ? `<span class="setno" aria-label="Drop set">↓</span>` : `<button class="setno" data-kind aria-label="Set ${label}: tap to mark as warm-up or working set">${label}</button>`}</td>
+            ${e.unilateral ? "" : `<td class="prev">${e.previous[i] ? `<button data-copy="${i}" aria-label="Use last time">${load(e.previous[i].weight)}×${repsText(e.previous[i])}</button>` : "–"}</td>`}
             <td class="in"><input type="text" inputmode="decimal" data-f="weight" value="${s.weight ? num(s.weight) : ""}" placeholder="0" aria-label="Weight, set ${i + 1}"></td>
             <td class="in"><input type="text" inputmode="numeric" pattern="[0-9]*" data-f="reps" value="${s.reps || ""}" placeholder="0" aria-label="${e.unilateral ? "Left reps" : "Reps"}, set ${i + 1}"></td>
             ${e.unilateral ? `<td class="in"><input type="text" inputmode="numeric" pattern="[0-9]*" data-f="reps_r" value="${s.reps_r || ""}" placeholder="0" aria-label="Right reps, set ${i + 1}"></td>` : ""}
+            <td class="rir"><button data-rir aria-label="Reps in reserve, set ${i + 1}" class="${s.rir != null ? "set" : ""}">${s.rir != null ? s.rir : s.target_rir != null ? s.target_rir : "–"}</button></td>
             <td><button class="plate" data-done aria-label="Set ${i + 1} done" aria-pressed="${!!s.done}">✓</button></td></tr>`; }).join("")}
           </tbody></table>
           <input class="ex-note" data-note="${e.exercise_id}" value="${esc(e.note || "")}" placeholder="${e.last_note ? "Note (last: " + esc(e.last_note) + ")" : "Add a note: seat, grip, how it felt"}" maxlength="200" aria-label="Note for ${esc(e.name)}">
           <div class="ex-foot"><button class="btn-link" data-addset="${e.exercise_id}">Add set</button>
-            ${nextEx ? `<button class="btn-link" style="color:var(--dust)" data-ss="${e.exercise_id}" data-on="${paired ? 0 : 1}">${paired ? "Unlink superset" : "Superset with next"}</button>` : ""}
-            ${e.sets.length > 1 ? `<button class="btn-link muted" style="color:var(--dust)" data-rmset="${e.sets[e.sets.length - 1].id}">Remove last set</button>` : ""}</div>
+            ${e.sets.some((x) => x.done && x.kind !== "warmup") ? `<button class="btn-link" data-drop="${e.exercise_id}">Drop set</button>` : ""}
+            </div>
         </section>`; }).join("")}
       <button class="btn btn-block btn-big" data-addex style="margin-top:18px">Add exercise</button>
       <label class="field" style="margin-top:24px">Notes<textarea id="wnotes" rows="3" placeholder="How it felt, machine settings, pain to watch...">${esc(w.notes)}</textarea></label>
@@ -436,7 +438,7 @@ async function viewWorkout(id) {
     if (n) view.querySelector(`tr[data-set="${n.s.id}"]`)?.classList.add("next");
     return n;
   };
-  const nextLabel = (n) => (n ? `Next: ${n.e.name}, ${n.s.kind === "warmup" ? "warm-up" : `set ${n.e.sets.slice(0, n.i + 1).filter((x) => x.kind !== "warmup").length}`}, ${load(n.s.weight)} × ${repsText(n.s)}` : "All sets done: add an exercise or finish");
+  const nextLabel = (n) => (n ? `Next: ${n.e.name}, ${n.s.kind === "warmup" ? "warm-up" : n.s.kind === "drop" ? "drop set" : `set ${n.e.sets.slice(0, n.i + 1).filter((x) => x.kind === "normal").length}`}, ${load(n.s.weight)} × ${repsText(n.s)}${n.s.target_rir != null ? `, RIR ${n.s.target_rir}` : ""}` : "All sets done: add an exercise or finish");
   const tickClock = () => { const c = $("#clock"); if (c) c.textContent = dur(mins(w.started_at, new Date().toISOString())); };
   clearInterval(clockTimer);
   if (live) clockTimer = setInterval(tickClock, 15000);
@@ -520,7 +522,9 @@ async function viewWorkout(id) {
           // Rest always starts (the next exercise may not be added yet), except between exercises of a superset round
           const idx = e.sets.indexOf(s);
           const sameRound = n && e.superset && n.e.superset === e.superset && n.e !== e && n.i === idx;
-          if (sameRound) { Rest.stop(); toast(`Now ${n.e.name}`); }
+          const dropNext = n && n.e === e && n.s.kind === "drop" && n.i === idx + 1;
+          if (dropNext) { Rest.stop(); toast(`Drop: ${load(n.s.weight)} kg to failure`); }
+          else if (sameRound) { Rest.stop(); toast(`Now ${n.e.name}`); }
           else Rest.start(Rest.forEx(e.exercise_id, e.rest_s), e.exercise_id, nextLabel(n));
           if (!n) $("[data-finish]")?.classList.add("pulse");
           // Bring the next set into view when it is in another exercise or off screen
@@ -556,6 +560,67 @@ async function viewWorkout(id) {
         s.kind = kind;
         render();
         try { await patchSet(s.id, { kind }); } catch (e) { fail(e); }
+        return;
+      }
+      if (b.hasAttribute("data-rir")) {
+        const tr = b.closest("tr");
+        const s = allSets().find((x) => x.id == tr.dataset.set);
+        const opts = [0, 1, 2, 3, 4, 5];
+        const sh = openSheet(`<div class="spread"><h1 style="margin:0">Reps in reserve</h1><button class="btn-link" data-x>Close</button></div>
+          <p class="muted small">How many more reps you could have done. 0 = to failure.</p>
+          <h2 style="margin-top:12px">This set</h2>
+          <div class="rir-pick">${opts.map((v) => `<button class="btn${s.rir === v ? " btn-primary" : ""}" data-v="${v}" data-f="rir">${v}${v === 5 ? "+" : ""}</button>`).join("")}<button class="btn" data-v="-1" data-f="rir">–</button></div>
+          <h2>Target</h2>
+          <div class="rir-pick">${opts.map((v) => `<button class="btn${s.target_rir === v ? " btn-primary" : ""}" data-v="${v}" data-f="target_rir">${v}${v === 5 ? "+" : ""}</button>`).join("")}<button class="btn" data-v="-1" data-f="target_rir">–</button></div>
+          <p class="small muted" style="margin-top:10px">Ticking a set without choosing keeps the target. Targets come from the routine ("RIR per set") or from last time.</p>`);
+        sh.onclick = (e2) => { if (e2.target === sh) closeSheet(); };
+        sh.querySelector(".sheet-body").onclick = async (e2) => {
+          const bb = e2.target.closest("button");
+          if (!bb) return;
+          if (bb.hasAttribute("data-x")) return closeSheet();
+          const v = Number(bb.dataset.v);
+          s[bb.dataset.f] = v < 0 ? null : v;
+          closeSheet(); render();
+          try { await patchSet(s.id, { [bb.dataset.f]: v }); } catch (e) { fail(e); }
+        };
+        return;
+      }
+      if (b.dataset.drop) {
+        const e = w.exercises.find((x) => x.exercise_id == b.dataset.drop);
+        const parent = [...e.sets].reverse().find((x) => x.done && x.kind !== "warmup");
+        w = await api("sets", { method: "POST", body: { workout_id: Number(id), exercise_id: e.exercise_id, drop_after: parent.id } });
+        Rest.stop();
+        render();
+        const n = markNext();
+        if (n) view.querySelector(`tr[data-set="${n.s.id}"] [data-f="reps"]`)?.focus();
+        return;
+      }
+      if (b.dataset.menu) {
+        const ei = w.exercises.findIndex((x) => x.exercise_id == b.dataset.menu);
+        const e = w.exercises[ei], nextEx = w.exercises[ei + 1];
+        const paired = e.superset && nextEx && nextEx.superset === e.superset;
+        const sh = openSheet(`<div class="spread"><h1 style="margin:0">${esc(e.name)}</h1><button class="btn-link" data-x>Close</button></div>
+          <div class="list" style="margin-top:12px">
+            ${nextEx ? `<button class="pick" data-a="ss">${paired ? "Unlink superset" : `Superset with ${esc(nextEx.name)}`}<div class="item-sub">${paired ? "Back to normal sets and rests" : "One set of each, then rest"}</div></button>` : ""}
+            ${e.sets.length > 1 ? `<button class="pick" data-a="rmset">Remove last set</button>` : ""}
+            <button class="pick" data-a="history">History and records</button>
+            <button class="pick" data-a="rmex" style="color:var(--red)">Remove from this workout</button>
+          </div>`);
+        sh.onclick = (e2) => { if (e2.target === sh) closeSheet(); };
+        sh.querySelector(".sheet-body").onclick = async (e2) => {
+          const bb = e2.target.closest("button");
+          if (!bb) return;
+          if (bb.hasAttribute("data-x")) return closeSheet();
+          try {
+            if (bb.dataset.a === "history") { closeSheet(); location.hash = `#/exercise/${e.exercise_id}`; return; }
+            if (bb.dataset.a === "rmex" && !confirm("Remove this exercise and its sets from the workout?")) return;
+            closeSheet();
+            if (bb.dataset.a === "ss") w = await api(`workouts/${id}/exercises/${e.exercise_id}`, { method: "PATCH", body: { superset_next: !paired } });
+            if (bb.dataset.a === "rmset") w = await api(`sets/${e.sets[e.sets.length - 1].id}`, { method: "DELETE" });
+            if (bb.dataset.a === "rmex") w = await api(`workouts/${id}/exercises/${e.exercise_id}`, { method: "DELETE" });
+            render();
+          } catch (err) { fail(err); }
+        };
         return;
       }
       if (b.dataset.ss) {
@@ -694,7 +759,7 @@ async function viewRoutines() {
   const list = await api(`routines?user=${U()}`);
   view.innerHTML = `<div class="spread"><h1>Routines</h1><a class="btn btn-sm btn-primary" href="#/routine/new">New routine</a></div>` +
     (list.length ? `<div class="list">` + list.map((r) => `<a class="item" href="#/routine/${r.id}"><div class="item-title">${esc(r.name)}</div>
-      <div class="item-sub">${r.items.map((i) => `${esc(i.name)} ${i.sets}×${i.reps}`).join(", ") || "No exercises yet"}</div></a>`).join("") + `</div>`
+      <div class="item-sub">${r.items.map((i) => `${esc(i.name)} ${i.sets}×${i.reps}${i.rir_plan ? ` RIR ${i.rir_plan.replaceAll(",", " ")}` : ""}`).join(", ") || "No exercises yet"}</div></a>`).join("") + `</div>`
       : `<p class="muted">A routine is a saved session. Start it from Home and every set comes pre-filled with last time's weights.</p>`);
 }
 
@@ -715,7 +780,8 @@ async function viewRoutine(id) {
           <label class="field" style="flex:1">Sets<input inputmode="numeric" pattern="[0-9]*" data-k="sets" value="${it.sets}"></label>
           <label class="field" style="flex:1">Reps<input inputmode="numeric" pattern="[0-9]*" data-k="reps" value="${it.reps}"></label>
           <label class="field" style="flex:1">Rest, sec<input inputmode="numeric" pattern="[0-9]*" data-k="rest_s" value="${it.rest_s}"></label>
-        </div></div>`).join("")}</div>
+        </div>
+        <label class="field" style="margin-top:8px">RIR per set (optional)<input data-plan inputmode="numeric" placeholder="e.g. 2 2 0 0 0, or one number for all" value="${esc((it.rir_plan || "").replaceAll(",", " "))}"></label></div>`).join("")}</div>
       <button class="btn btn-block" data-add style="margin-top:12px">Add exercise</button>
       <button class="btn btn-primary btn-block btn-big" data-save style="margin-top:22px">Save routine</button>
       ${id !== "new" ? `<button class="btn btn-danger btn-block" data-delete style="margin-top:12px">Delete routine</button>` : ""}`;
@@ -725,6 +791,7 @@ async function viewRoutine(id) {
     if (ev.target.id === "rname") r.name = ev.target.value;
     const row = ev.target.closest("[data-i]");
     if (row && ev.target.dataset.k) r.items[row.dataset.i][ev.target.dataset.k] = Math.round(parseNum(ev.target.value));
+    if (row && ev.target.hasAttribute("data-plan")) r.items[row.dataset.i].rir_plan = ev.target.value.replace(/[^0-9 ,]/g, "");
   };
   view.onclick = async (ev) => {
     const b = ev.target.closest("button");
@@ -736,11 +803,11 @@ async function viewRoutine(id) {
     try {
       if (b.hasAttribute("data-add")) {
         const e = await pickExercise(r.items.map((i) => i.exercise_id));
-        if (e) { r.items.push({ exercise_id: e.id, name: e.name, sets: 3, reps: 10, rest_s: 120 }); render(); }
+        if (e) { r.items.push({ exercise_id: e.id, name: e.name, sets: 3, reps: 10, rest_s: 120, rir_plan: "" }); render(); }
       }
       if (b.hasAttribute("data-save")) {
         if (!r.name.trim()) { $("#rname").focus(); return toast("Give the routine a name"); }
-        const items = r.items.map(({ exercise_id, sets, reps, rest_s }) => ({ exercise_id, sets: sets || 1, reps: reps || 1, rest_s: Math.min(rest_s, 900) }));
+        const items = r.items.map(({ exercise_id, sets, reps, rest_s, rir_plan }) => ({ exercise_id, sets: sets || 1, reps: reps || 1, rest_s: Math.min(rest_s, 900), rir_plan: rir_plan || "" }));
         await api(id === "new" ? "routines" : `routines/${id}`, { method: id === "new" ? "POST" : "PUT", body: { user: S.user, name: r.name, items } });
         toast("Routine saved");
         location.hash = "#/routines";
