@@ -286,7 +286,8 @@ async function viewHome() {
       <a class="item spread" href="#/exercise/${p.exercise_id}"><div><div class="item-title">${esc(p.name)}</div>
         <div class="item-sub">${p.kind === "reps" ? `${p.reps} reps` : `${num(p.weight)} kg × ${p.reps}`}, ${ago(p.started_at)}</div></div>
         <span class="chip record">${p.kind === "reps" ? `${p.value} reps` : kg(p.e1rm)}</span></a>`).join("") + `</div>` : ""}
-    <p class="small" style="margin-top:32px"><a class="muted" href="api/export.csv?user=${U()}" download>Download my data (CSV)</a></p>`;
+    <p class="small" style="margin-top:32px"><a class="muted" href="api/export.csv?user=${U()}" download>Download my data (CSV)</a>
+      <br><a class="muted" href="api/docs" target="_blank" rel="noopener" style="display:inline-block;margin-top:12px">API docs</a></p>`;
   view.onclick = async (ev) => {
     const b = ev.target.closest("button");
     if (!b) return;

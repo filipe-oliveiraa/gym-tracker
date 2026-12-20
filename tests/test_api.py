@@ -229,3 +229,13 @@ def test_openapi_schema_is_committed(client):
     live = client.get("/api/openapi.json").json()
     assert live == committed, "API changed: run python tools/gen_openapi.py and commit docs/openapi.json"
     assert {"/api/import", "/api/import/undo", "/api/import/batches", "/api/export.json"} <= set(live["paths"])
+
+
+def test_swagger_ui_is_local_and_ingress_aware(client):
+    html = client.get("/api/docs").text
+    assert '../static/vendor/swagger-ui/swagger-ui-bundle.js' in html and "cdn" not in html.lower()
+    assert "url: 'openapi.json'" in html
+    assert client.get("/static/vendor/swagger-ui/swagger-ui-bundle.js").status_code == 200
+    assert "servers" not in client.get("/api/openapi.json").json()
+    ing = client.get("/api/openapi.json", headers={"X-Ingress-Path": "/api/hassio_ingress/abc"}).json()
+    assert ing["servers"] == [{"url": "/api/hassio_ingress/abc"}]

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -34,8 +35,8 @@ app = FastAPI(
     description="Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet "
                 "and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
     openapi_tags=TAGS,
-    openapi_url="/api/openapi.json",
-    docs_url=None,  # Swagger/ReDoc pages load assets from a CDN; the schema itself is enough
+    openapi_url=None,  # served below with ingress-aware servers
+    docs_url=None,     # Swagger UI below, with assets bundled in the image (no CDN)
     redoc_url=None,
 )
 app.add_middleware(GZipMiddleware, minimum_size=800)
@@ -121,6 +122,26 @@ def index():
 @app.get("/manifest.webmanifest", include_in_schema=False)
 def manifest():
     return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/api/openapi.json", include_in_schema=False)
+def openapi_schema(request: Request):
+    schema = app.openapi()
+    prefix = request.headers.get("X-Ingress-Path")
+    if prefix:  # under HA ingress "Try it out" must call through the ingress prefix
+        schema = {**schema, "servers": [{"url": prefix}]}
+    return schema
+
+
+@app.get("/api/docs", include_in_schema=False)
+def swagger_ui():
+    # Relative URLs: works on the direct port and below the ingress prefix
+    return get_swagger_ui_html(openapi_url="openapi.json", title="Gym Tracker API",
+                               swagger_js_url="../static/vendor/swagger-ui/swagger-ui-bundle.js?v=5.36.0",
+                               swagger_css_url="../static/vendor/swagger-ui/swagger-ui.css?v=5.36.0",
+                               swagger_favicon_url="../static/icons/icon-192.png",
+                               swagger_ui_parameters={"defaultModelsExpandDepth": 0, "tryItOutEnabled": False,
+                                                      "displayRequestDuration": True, "docExpansion": "list"})
 
 
 @app.get("/api/config", tags=["System"])
