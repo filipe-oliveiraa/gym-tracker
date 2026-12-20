@@ -6,7 +6,6 @@ url: https://github.com/filipe-oliveiraa/gym-tracker
 arch:
   - aarch64
 image: ghcr.io/filipe-oliveiraa/gym-tracker-{arch}
-init: false
 backup_pre: python -m app.backup
 backup_exclude:
   - "*.db-wal"
@@ -23,6 +22,10 @@ options:
   users:
     - Filipe
     - Sofia
+  tailscale_authkey: ""
+  tailscale_hostname: gym
 schema:
   users:
     - str
+  tailscale_authkey: password?
+  tailscale_hostname: match(^[a-z0-9-]{1,40}$)?

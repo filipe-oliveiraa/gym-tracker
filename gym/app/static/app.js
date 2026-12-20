@@ -306,6 +306,9 @@ async function viewHome() {
   const max = Math.max(1, ...sum.weeks);
   view.innerHTML = `
     <div class="spread"><h1>${esc(S.user)}</h1><button class="btn-link" data-switch>Switch person</button></div>
+    ${location.protocol === "http:" && S.config.https_url ? `<a class="item" href="${esc(S.config.https_url)}" style="border:0;padding-top:0">
+      <div class="item-title" style="color:var(--blue)">Open the secure version</div>
+      <div class="item-sub">Needed for the barcode scanner. Add it to the home screen instead of this one.</div></a>` : ""}
     ${active ? `<a class="continue" href="#/workout/${active.id}"><b>Continue ${esc(active.name)}</b>
         <div class="small">Started at ${fmtTime(active.started_at)}</div></a>`
       : `<button class="btn btn-primary btn-block btn-big" data-start>Start empty workout</button>`}

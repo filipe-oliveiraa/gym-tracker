@@ -68,12 +68,34 @@ jobs:
           path: /tmp/shots
           if-no-files-found: ignore
 
+  container:
+    # Builds the add-on image for amd64 and checks it starts, with and without a (bogus) Tailscale key.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: docker build -t gym:ci gym
+      - name: Starts without Tailscale
+        run: |
+          mkdir -p /tmp/d1 && echo '{"users":["Filipe","Sofia"]}' > /tmp/d1/options.json
+          docker run -d --name g1 -v /tmp/d1:/data -p 18099:8099 gym:ci
+          for i in $(seq 1 30); do curl -fsS localhost:18099/healthz && break; sleep 1; done
+          curl -fsS localhost:18099/api/config | tee /dev/stderr | jq -e '.https_url == null'
+          docker exec g1 tailscale version
+      - name: Still serves the app when the Tailscale login fails
+        run: |
+          mkdir -p /tmp/d2 && echo '{"users":["Filipe"],"tailscale_authkey":"tskey-auth-bogus","tailscale_hostname":"gym-ci"}' > /tmp/d2/options.json
+          docker run -d --name g2 -v /tmp/d2:/data -p 18100:8099 gym:ci
+          for i in $(seq 1 90); do curl -fsS localhost:18100/healthz && break; sleep 1; done
+          curl -fsS localhost:18100/healthz
+          docker logs g2 2>&1 | tail -20
+
   release:
     # Versions come from the commits: feat -> minor, fix/perf -> patch, "!" or BREAKING CHANGE -> major.
     # Builds and pushes the arm64 image, then commits the bump + changelog, tags vX.Y.Z and creates a GitHub release.
     # HA shows "Update" on the add-on once the new config.yaml is on main.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: [test, e2e]
+    needs: [test, e2e, container]
     runs-on: ubuntu-latest
     concurrency:
       group: release
