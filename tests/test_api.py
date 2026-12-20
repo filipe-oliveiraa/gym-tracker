@@ -399,3 +399,46 @@ def test_offline_barcode_is_a_clear_error(client, off):
     main.off_get_json = down
     r = client.get("/api/foods/barcode/7000000000001")
     assert r.status_code == 502 and "Open Food Facts" in r.json()["detail"]
+
+
+# ---------- rest push and exports ----------
+
+def test_rest_push_schedules_and_cancels(tmp_path, monkeypatch):
+    import time
+
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("GYM_USERS", "Filipe,Sofia")
+    monkeypatch.setenv("GYM_NOTIFY", "Filipe=notify.mobile_app_iphone_de_filipe")
+    from app import db, main
+    importlib.reload(db)
+    importlib.reload(main)
+    sent = []
+    monkeypatch.setattr(main, "ha_notify", lambda svc, payload: sent.append((svc, payload)))
+    with TestClient(main.app) as c:  # keeps the event loop alive for the scheduled task
+        assert c.get("/api/config").json()["push_users"] == ["Filipe"]
+        soon = int(time.time() * 1000) + 1500
+        r = c.post("/api/rest/push", json={"user": "Filipe", "end_ms": soon, "label": "Next: Squat, set 2"}).json()
+        assert r["scheduled"] is True
+        time.sleep(2.2)
+        assert sent and sent[0][0] == "mobile_app_iphone_de_filipe" and sent[0][1]["message"] == "Next: Squat, set 2"
+        assert sent[0][1]["data"]["push"]["interruption-level"] == "time-sensitive"
+        c.post("/api/rest/push", json={"user": "Filipe", "end_ms": int(time.time() * 1000) + 1500})
+        assert c.delete("/api/rest/push", params={"user": "Filipe"}).json() == {"cancelled": True}
+        time.sleep(2)
+        assert len(sent) == 1
+        assert c.post("/api/rest/push", json={"user": "Sofia", "end_ms": soon + 5000}).json() == {"scheduled": False}
+        assert c.post("/api/rest/push", json={"user": "Mallory", "end_ms": soon}).status_code == 400
+
+
+def test_exports_include_food(client, off):
+    yog = client.get("/api/foods/barcode/5601234567890").json()
+    client.post("/api/nutrition/entries", json={"user": "Sofia", "day": "2026-12-20", "meal": "lunch", "food_id": yog["id"],
+                                                "grams": 125})
+    client.put("/api/nutrition/goals", params={"user": "Sofia"}, json={"kcal": 2000})
+    x = client.get("/api/export.json", params={"user": "Sofia"}).json()
+    assert x["food_logs"] == [{"user": "Sofia", "day": "2026-12-20", "meal": "lunch", "food_id": yog["id"], "grams": 125}]
+    assert x["foods"][0]["barcode"] == "5601234567890" and x["nutrition_goals"][0]["kcal"] == 2000
+    assert client.get("/api/export.json", params={"user": "Filipe"}).json()["food_logs"] == []
+    csv_text = client.get("/api/export/food.csv", params={"user": "Sofia"}).text
+    assert csv_text.splitlines()[1].startswith("2026-12-20,lunch,Iogurte grego natural,Marca X,125.0,g,121.3")

@@ -309,6 +309,29 @@
             "title": "Exported At",
             "type": "string"
           },
+          "food_logs": {
+            "description": "What each person ate (day = local date)",
+            "items": {
+              "$ref": "#/components/schemas/ExportFoodLog"
+            },
+            "title": "Food Logs",
+            "type": "array"
+          },
+          "foods": {
+            "description": "Foods referenced by food_logs",
+            "items": {
+              "$ref": "#/components/schemas/ExportFood"
+            },
+            "title": "Foods",
+            "type": "array"
+          },
+          "nutrition_goals": {
+            "items": {
+              "$ref": "#/components/schemas/ExportGoals"
+            },
+            "title": "Nutrition Goals",
+            "type": "array"
+          },
           "routines": {
             "items": {
               "$ref": "#/components/schemas/ExportRoutine"
@@ -337,7 +360,10 @@
           "users",
           "exercises",
           "routines",
-          "workouts"
+          "workouts",
+          "foods",
+          "food_logs",
+          "nutrition_goals"
         ],
         "title": "Export",
         "type": "object"
@@ -399,6 +425,213 @@
           "unilateral"
         ],
         "title": "ExportExerciseInfo",
+        "type": "object"
+      },
+      "ExportFood": {
+        "properties": {
+          "barcode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Barcode"
+          },
+          "brand": {
+            "title": "Brand",
+            "type": "string"
+          },
+          "carbs": {
+            "title": "Carbs",
+            "type": "number"
+          },
+          "fat": {
+            "title": "Fat",
+            "type": "number"
+          },
+          "fiber": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiber"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kcal": {
+            "title": "Kcal",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "protein": {
+            "title": "Protein",
+            "type": "number"
+          },
+          "salt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salt"
+          },
+          "serving_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serving G"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "sugar": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sugar"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "barcode",
+          "name",
+          "brand",
+          "unit",
+          "kcal",
+          "protein",
+          "carbs",
+          "fat",
+          "fiber",
+          "sugar",
+          "salt",
+          "serving_g"
+        ],
+        "title": "ExportFood",
+        "type": "object"
+      },
+      "ExportFoodLog": {
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "food_id": {
+            "title": "Food Id",
+            "type": "integer"
+          },
+          "grams": {
+            "title": "Grams",
+            "type": "number"
+          },
+          "meal": {
+            "title": "Meal",
+            "type": "string"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "day",
+          "meal",
+          "food_id",
+          "grams"
+        ],
+        "title": "ExportFoodLog",
+        "type": "object"
+      },
+      "ExportGoals": {
+        "properties": {
+          "carbs": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbs"
+          },
+          "fat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fat"
+          },
+          "kcal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kcal"
+          },
+          "protein": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protein"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "kcal",
+          "protein",
+          "carbs",
+          "fat"
+        ],
+        "title": "ExportGoals",
         "type": "object"
       },
       "ExportRoutine": {
@@ -1136,6 +1369,32 @@
         "title": "ImportWorkout",
         "type": "object"
       },
+      "RestPush": {
+        "properties": {
+          "end_ms": {
+            "description": "When the rest ends, Unix time in milliseconds",
+            "title": "End Ms",
+            "type": "integer"
+          },
+          "label": {
+            "default": "",
+            "description": "What comes next, shown in the notification",
+            "maxLength": 120,
+            "title": "Label",
+            "type": "string"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "end_ms"
+        ],
+        "title": "RestPush",
+        "type": "object"
+      },
       "RoutineIn": {
         "properties": {
           "items": {
@@ -1442,7 +1701,7 @@
   "info": {
     "description": "Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
     "title": "Gym Tracker API",
-    "version": "1.3.0"
+    "version": "1.4.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -1753,6 +2012,46 @@
         "summary": "Export everything as JSON",
         "tags": [
           "Data"
+        ]
+      }
+    },
+    "/api/export/food.csv": {
+      "get": {
+        "operationId": "export_food_csv_api_export_food_csv_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "title": "User",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Every logged food as CSV",
+        "tags": [
+          "Progress"
         ]
       }
     },
@@ -2453,6 +2752,84 @@
         "summary": "Daily totals over a period",
         "tags": [
           "Nutrition"
+        ]
+      }
+    },
+    "/api/rest/push": {
+      "delete": {
+        "operationId": "cancel_rest_push_api_rest_push_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "title": "User",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel the pending rest push",
+        "tags": [
+          "Workouts"
+        ]
+      },
+      "post": {
+        "description": "Replaces any pending rest push for this person. Ignored (`scheduled: false`) without a notify service.",
+        "operationId": "schedule_rest_push_api_rest_push_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestPush"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Push when the rest ends",
+        "tags": [
+          "Workouts"
         ]
       }
     },

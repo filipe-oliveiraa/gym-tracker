@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "1.3.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "1.4.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 TAGS = [
     {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
     {"name": "Exercises", "description": "Shared exercise catalogue and per-person statistics."},
@@ -126,6 +126,20 @@ def users():
     return ["Filipe", "Sofia"]
 
 
+def notify_service(user):
+    """HA notify service for a person, from the add-on option `notify` ("Filipe=mobile_app_iphone_de_filipe")."""
+    raw = os.environ.get("GYM_NOTIFY")
+    entries = raw.split(",") if raw else []
+    opts = db.DATA_DIR / "options.json"
+    if not raw and opts.exists():
+        entries = json.loads(opts.read_text()).get("notify") or []
+    for e in entries:
+        name, _, svc = e.partition("=")
+        if name.strip().lower() == (user or "").lower() and svc.strip():
+            return svc.strip().removeprefix("notify.")
+    return None
+
+
 def check_user(user):
     if user not in users():
         raise HTTPException(400, f"Unknown user {user!r}")
@@ -170,7 +184,8 @@ def config(request: Request):
     # Under HA ingress, HA tells us who is logged in.
     ha_user = request.headers.get("X-Remote-User-Display-Name") or request.headers.get("X-Remote-User-Name")
     match = next((u for u in users() if ha_user and u.lower() in ha_user.lower()), None)
-    return {"users": users(), "ingress_user": match, "https_url": https_url()}
+    return {"users": users(), "ingress_user": match, "https_url": https_url(),
+            "push_users": [u for u in users() if notify_service(u)]}
 
 
 _https = {"at": 0.0, "url": None}
@@ -690,6 +705,39 @@ class ExportRoutine(BaseModel):
     items: list[ExportRoutineItem]
 
 
+class ExportFood(BaseModel):
+    id: int
+    source: str
+    barcode: str | None
+    name: str
+    brand: str
+    unit: str
+    kcal: float
+    protein: float
+    carbs: float
+    fat: float
+    fiber: float | None
+    sugar: float | None
+    salt: float | None
+    serving_g: float | None
+
+
+class ExportFoodLog(BaseModel):
+    user: str
+    day: str
+    meal: str
+    food_id: int
+    grams: float
+
+
+class ExportGoals(BaseModel):
+    user: str
+    kcal: float | None
+    protein: float | None
+    carbs: float | None
+    fat: float | None
+
+
 class Export(BaseModel):
     api_version: str
     exported_at: str
@@ -697,6 +745,9 @@ class Export(BaseModel):
     exercises: list[ExportExerciseInfo]
     routines: list[ExportRoutine]
     workouts: list[ExportWorkout]
+    foods: list[ExportFood] = Field(description="Foods referenced by food_logs")
+    food_logs: list[ExportFoodLog] = Field(description="What each person ate (day = local date)")
+    nutrition_goals: list[ExportGoals]
 
 
 @app.get("/api/export.json", tags=["Data"], response_model=Export, summary="Export everything as JSON")
@@ -723,7 +774,22 @@ def export_json(user: str | None = None, since: datetime | None = None):
     return {"api_version": API_VERSION, "exported_at": now(), "users": who,
             "exercises": q("""SELECT id, name, muscle, equipment, weight_mode, unilateral FROM exercises
                               ORDER BY name COLLATE NOCASE"""),
-            "routines": routines, "workouts": workouts}
+            "routines": routines, "workouts": workouts, **nutrition_export(who, since)}
+
+
+def nutrition_export(who, since):
+    marks = ",".join("?" * len(who))
+    args = list(who)
+    where = f"user IN ({marks})"
+    if since:
+        where += " AND day >= ?"
+        args.append(as_utc(since)[:10])
+    logs = q(f"SELECT user, day, meal, food_id, grams FROM food_logs WHERE {where} ORDER BY day, id", args)
+    ids = sorted({x["food_id"] for x in logs})
+    foods = q(f"""SELECT id, source, barcode, name, brand, unit, kcal, protein, carbs, fat, fiber, sugar, salt, serving_g
+                  FROM foods WHERE id IN ({','.join('?' * len(ids))})""", ids) if ids else []
+    goals = q(f"SELECT user, kcal, protein, carbs, fat FROM nutrition_goals WHERE user IN ({marks})", list(who))
+    return {"foods": foods, "food_logs": logs, "nutrition_goals": goals}
 
 
 class ImportExercise(BaseModel):
@@ -1206,3 +1272,83 @@ def nutrition_history(user: str, days: int = 30):
                 FROM food_logs l JOIN foods f ON f.id = l.food_id WHERE l.user = ? AND l.day >= ?
                 GROUP BY l.day ORDER BY l.day""", (user, since))
     return [{k: (round(v, 1) if isinstance(v, float) else v) for k, v in r.items()} for r in rows]
+
+
+
+# ---------- rest timer push (through the Home Assistant companion app) ----------
+# Web apps cannot ring on a locked iPhone. When the app goes to the background during a rest, it asks the Pi
+# to send an HA push at the end of the rest; coming back to the app cancels it. Needs `homeassistant_api` and
+# the add-on option `notify`.
+
+_rest_tasks: dict = {}
+
+
+def ha_notify(service, payload):
+    """Calls an HA notify service through the Supervisor proxy (tests replace this function)."""
+    import urllib.request
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        raise RuntimeError("no Supervisor token (homeassistant_api off, or not running as an add-on)")
+    req = urllib.request.Request(f"http://supervisor/core/api/services/notify/{service}", method="POST",
+                                 data=json.dumps(payload).encode(),
+                                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return r.status
+
+
+class RestPush(BaseModel):
+    user: str
+    end_ms: int = Field(description="When the rest ends, Unix time in milliseconds")
+    label: str = Field("", max_length=120, description="What comes next, shown in the notification")
+
+
+@app.post("/api/rest/push", tags=["Workouts"], summary="Push when the rest ends")
+async def schedule_rest_push(body: RestPush):
+    """Replaces any pending rest push for this person. Ignored (`scheduled: false`) without a notify service."""
+    import asyncio
+    check_user(body.user)
+    svc = notify_service(body.user)
+    old = _rest_tasks.pop(body.user, None)
+    if old:
+        old.cancel()
+    delay = body.end_ms / 1000 - datetime.now(UTC).timestamp()
+    if not svc or delay < 1 or delay > 900:
+        return {"scheduled": False}
+    payload = {"title": "Rest over", "message": body.label or "Next set",
+               "data": {"tag": "gym-rest", "push": {"sound": "default", "interruption-level": "time-sensitive"}}}
+
+    async def fire():
+        await asyncio.sleep(delay)
+        _rest_tasks.pop(body.user, None)
+        try:
+            await asyncio.to_thread(ha_notify, svc, payload)
+        except Exception as e:  # noqa: BLE001
+            print(f"rest push failed: {e}")
+    _rest_tasks[body.user] = asyncio.create_task(fire())
+    return {"scheduled": True, "in_s": round(delay)}
+
+
+@app.delete("/api/rest/push", tags=["Workouts"], summary="Cancel the pending rest push")
+async def cancel_rest_push(user: str):
+    t = _rest_tasks.pop(user, None)
+    if t:
+        t.cancel()
+    return {"cancelled": bool(t)}
+
+
+# ---------- food export ----------
+
+@app.get("/api/export/food.csv", tags=["Progress"], summary="Every logged food as CSV")
+def export_food_csv(user: str):
+    check_user(user)
+    rows = q("""SELECT l.day, l.meal, f.name, f.brand, l.grams, f.unit,
+                       ROUND(f.kcal * l.grams / 100, 1) AS kcal, ROUND(f.protein * l.grams / 100, 1) AS protein,
+                       ROUND(f.carbs * l.grams / 100, 1) AS carbs, ROUND(f.fat * l.grams / 100, 1) AS fat, f.barcode
+                FROM food_logs l JOIN foods f ON f.id = l.food_id WHERE l.user = ? ORDER BY l.day, l.id""", (user,))
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=["day", "meal", "name", "brand", "grams", "unit", "kcal", "protein", "carbs", "fat",
+                                        "barcode"])
+    w.writeheader()
+    w.writerows(rows)
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="food-{user.lower()}.csv"'})

@@ -12,6 +12,7 @@ backup_exclude:
   - "*.db-shm"
   - "*.tmp"
 ingress: true
+homeassistant_api: true
 panel_icon: mdi:dumbbell
 panel_title: Gym
 ports:
@@ -24,8 +25,13 @@ options:
     - Sofia
   tailscale_authkey: ""
   tailscale_hostname: gym
+  notify:
+    - Filipe=mobile_app_iphone_de_filipe
+    - Sofia=mobile_app_iphone_17_de_sofia
 schema:
   users:
     - str
   tailscale_authkey: password?
   tailscale_hostname: match(^[a-z0-9-]{1,40}$)?
+  notify:
+    - match(^[^=]+=[a-z0-9_.]+$)
