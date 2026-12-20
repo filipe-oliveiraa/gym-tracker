@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "1.6.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "1.7.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 TAGS = [
     {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
     {"name": "Exercises", "description": "Shared exercise catalogue and per-person statistics."},
@@ -1203,10 +1203,51 @@ def food_with_usage(f, user):
     return f
 
 
+def norm(text):
+    """Lowercase, accents removed: 'Maçã' and 'maca' match."""
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", (text or "").lower()) if not unicodedata.combining(c))
+
+
+def rank_foods(term, user, online_ids=()):
+    """Relevance, not alphabet: what you eat most, then the plain food ('Banana') before products that merely
+    contain the word ('Iogurte Banana Morango'), exact and leading matches first, short names before long ones."""
+    t = norm(term.strip())
+    words = t.split()
+    uses = {r["food_id"]: r["n"] for r in q("SELECT food_id, COUNT(*) AS n FROM food_logs WHERE user = ? GROUP BY food_id",
+                                            (user,))} if user else {}
+    scored = []
+    for f in q("SELECT * FROM foods"):
+        name, hay = norm(f["name"]), norm(f"{f['name']} {f['brand']} {f['aliases']}")
+        if not all(w in hay for w in words) and f["id"] not in online_ids:
+            continue
+        first = name.split()[0] if name else ""
+        score = 0
+        if name == t:
+            score += 100
+        elif name.startswith(t + " ") or first == t:
+            score += 70
+        elif name.startswith(t):
+            score += 55
+        elif any(w == t for w in norm(f["aliases"]).split()):
+            score += 60
+        elif f" {t}" in f" {name}":
+            score += 30
+        else:
+            score += 10
+        score += {"generic": 25, "custom": 15}.get(f["source"], 0)
+        score += min(uses.get(f["id"], 0) * 20, 80)  # habits win after a few uses
+        score -= len(name) / 8
+        scored.append((score, {**f, "uses": uses.get(f["id"], 0)}))
+    scored.sort(key=lambda x: -x[0])
+    return [f for _, f in scored]
+
+
 @app.get("/api/foods", tags=["Nutrition"], summary="Search foods (local, optionally Open Food Facts)")
 def search_foods(term: str = Query("", alias="q", max_length=80), user: str | None = None, online: bool = False,
                  limit: int = 30):
-    """Without `q`: this person's most used foods. With `q`: local matches (name or brand), most used first.
+    """Without `q`: this person's most used foods. With `q`: local matches ranked by relevance (built-in generic
+    foods and your own first, accent-insensitive, English names work too).
     `online=true` also searches Open Food Facts (Portugal first) and caches the results; it is rate-limited
     upstream (10 searches per minute), so call it on an explicit user action only."""
     if user:
@@ -1223,13 +1264,7 @@ def search_foods(term: str = Query("", alias="q", max_length=80), user: str | No
         except Exception as e:  # noqa: BLE001  network errors must not break local search
             raise HTTPException(502, f"Open Food Facts did not answer: {e}") from e
     if term.strip():
-        like = f"%{term.strip()}%"
-        rows = q("""SELECT f.*, (SELECT COUNT(*) FROM food_logs l WHERE l.food_id = f.id AND l.user = ?) AS uses
-                    FROM foods f WHERE f.name LIKE ? OR f.brand LIKE ? ORDER BY uses DESC, f.name COLLATE NOCASE LIMIT ?""",
-                 (user, like, like, limit))
-        if found:  # keep online hits that did not match the local LIKE (other spellings)
-            have = {r["id"] for r in rows}
-            rows += [q1("SELECT f.*, 0 AS uses FROM foods f WHERE id = ?", (i,)) for i in found if i not in have]
+        rows = rank_foods(term, user, found)
     else:
         rows = q("""SELECT f.*, COUNT(l.id) AS uses FROM foods f JOIN food_logs l ON l.food_id = f.id AND l.user = ?
                     GROUP BY f.id ORDER BY MAX(l.id) DESC LIMIT ?""", (user, limit))

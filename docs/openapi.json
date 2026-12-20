@@ -1821,7 +1821,7 @@
   "info": {
     "description": "Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
     "title": "Gym Tracker API",
-    "version": "1.6.0"
+    "version": "1.7.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2177,7 +2177,7 @@
     },
     "/api/foods": {
       "get": {
-        "description": "Without `q`: this person's most used foods. With `q`: local matches (name or brand), most used first.\n`online=true` also searches Open Food Facts (Portugal first) and caches the results; it is rate-limited\nupstream (10 searches per minute), so call it on an explicit user action only.",
+        "description": "Without `q`: this person's most used foods. With `q`: local matches ranked by relevance (built-in generic\nfoods and your own first, accent-insensitive, English names work too).\n`online=true` also searches Open Food Facts (Portugal first) and caches the results; it is rate-limited\nupstream (10 searches per minute), so call it on an explicit user action only.",
         "operationId": "search_foods_api_foods_get",
         "parameters": [
           {

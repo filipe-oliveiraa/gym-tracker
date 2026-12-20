@@ -221,6 +221,8 @@ def main():
             page.get_by_role("button", name="Scan or add food").click()
             page.locator("#fq").fill("zzzz")
             expect(page.get_by_role("button", name='Search Open Food Facts for "zzzz"')).to_be_visible()
+            with page.expect_request(lambda r: "online=true" in r.url):
+                page.locator("#fq").press("Enter")                            # keyboard Search key = online search
             page.locator("#fq").fill("")
             page.get_by_role("button", name="Scan", exact=True).click()
             expect(page.locator(".sheet")).to_contain_text("The camera needs the secure address")   # plain HTTP here

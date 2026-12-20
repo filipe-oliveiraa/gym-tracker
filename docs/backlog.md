@@ -8,7 +8,7 @@
 - Edit or archive exercises (rename, change muscle, hide unused seeds).
 
 ## Later
-- Nutrition: bulk import of food history; weekly averages; INSA food composition table as generic foods (check reuse terms); recipes made of several foods.
+- Nutrition: bulk import of food history; weekly averages; INSA food composition table as generic foods (check reuse terms); recipes made of several foods (next: Filipe logs a recipe as a new food today).
 - Live barcode scanning on iOS without HTTPS is impossible; keep the photo path.
 - In-app restore from `gym-snapshot.db` (today it needs host access).
 - HTTPS via Tailscale Serve, then a service worker for full offline use and faster cold start.

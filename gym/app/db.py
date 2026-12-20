@@ -176,7 +176,20 @@ MIGRATIONS: list[tuple[int, str]] = [
         ALTER TABLE sets ADD COLUMN rir INTEGER;
         ALTER TABLE routine_items ADD COLUMN rir_plan TEXT NOT NULL DEFAULT ''
     """),
+    # Search aliases for foods (generic foods carry English and accent-free names)
+    (8, "ALTER TABLE foods ADD COLUMN aliases TEXT NOT NULL DEFAULT ''"),
 ]
+
+
+def seed_generic_foods(conn: sqlite3.Connection) -> None:
+    """Adds any built-in generic food that is missing (by name). Never touches existing rows."""
+    from .generic_foods import GENERIC
+    for name, aliases, unit, kcal, p, c, f, fiber, sugar, serving, label in GENERIC:
+        conn.execute("""INSERT INTO foods(source, name, aliases, unit, kcal, protein, carbs, fat, fiber, sugar, serving_g,
+                                          serving_label, created_by)
+                        SELECT 'generic', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'built-in'
+                        WHERE NOT EXISTS (SELECT 1 FROM foods WHERE source = 'generic' AND name = ?)""",
+                     (name, aliases, unit, kcal, p, c, f, fiber, sugar, serving, label, name))
 
 
 def migrate(conn: sqlite3.Connection) -> int:
@@ -209,4 +222,5 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     if conn.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] == 0:
         conn.executemany("INSERT INTO exercises(name, muscle, equipment) VALUES (?,?,?)", SEED)
     migrate(conn)
+    seed_generic_foods(conn)
     return conn

@@ -350,8 +350,8 @@ def test_online_search_and_kj_conversion(client, off):
     milk = next(h for h in hits if h["name"] == "Leite meio gordo")
     assert milk["unit"] == "ml" and milk["kcal"] == 47.0
     assert all(h["name"] != "No nutrition" for h in hits)
-    local = client.get("/api/foods", params={"q": "iogurte"}).json()  # cached by the online search
-    assert local[0]["barcode"] == "5601234567890"
+    local = client.get("/api/foods", params={"q": "iogurte grego natural"}).json()  # cached by the online search
+    assert any(f["barcode"] == "5601234567890" for f in local)
 
 
 def test_log_day_totals_goals_copy(client, off):
@@ -561,3 +561,26 @@ def test_lan_access_off_blocks_home_network(tmp_path, monkeypatch):
         assert TestClient(main.app, client=(ok, 5000)).get("/healthz").status_code == 200
     monkeypatch.setenv("GYM_LAN_ACCESS", "true")
     assert lan.get("/healthz").status_code == 200
+
+
+
+def test_food_search_relevance(client, off):
+    def names(q, user=None):
+        return [f["name"] for f in client.get("/api/foods", params={"q": q, **({"user": user} if user else {})}).json()]
+    # products that merely contain the word come after the plain food
+    client.get("/api/foods", params={"q": "banana", "online": True})
+    client.post("/api/foods", json={"name": "Iogurte Banana Morango", "kcal": 80})
+    assert names("banana")[0] == "Banana"
+    assert names("maca")[0] == "Maçã" and names("apple")[0] == "Maçã"       # accents and English aliases
+    assert names("frango")[0].startswith("Peito de frango")
+    assert "Arroz branco cozido" in names("arroz")[:3]
+    # what you eat most wins over the generic one
+    own = client.post("/api/foods", json={"name": "Banana da Madeira", "kcal": 92, "carbs": 23, "protein": 1.1,
+                                          "fat": 0.3}).json()
+    for _ in range(3):
+        client.post("/api/nutrition/entries", json={"user": "Filipe", "day": "2026-12-20", "food_id": own["id"],
+                                                    "grams": 120})
+    assert names("banana", "Filipe")[0] == "Banana da Madeira"
+    assert names("banana", "Sofia")[0] == "Banana"
+    generic = next(f for f in client.get("/api/foods", params={"q": "banana"}).json() if f["name"] == "Banana")
+    assert generic["source"] == "generic" and generic["kcal"] == 89 and generic["serving_g"] == 120

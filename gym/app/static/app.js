@@ -856,7 +856,7 @@ const labelCheck = (f) => {
   const m = 4 * (f.protein || 0) + 4 * (f.carbs || 0) + 9 * (f.fat || 0);
   return f.kcal > 20 && m > 0 && Math.abs(m - f.kcal) / f.kcal > 0.2 ? Math.round(m) : null;
 };
-const sourceBadge = (f) => `<span class="chip">${f.source === "off" ? "Open Food Facts" : "Your food"}</span>`;
+const sourceBadge = (f) => `<span class="chip">${f.source === "off" ? "Open Food Facts" : f.source === "generic" ? "Generic" : "Your food"}</span>`;
 
 // Barcode decoding: zxing-cpp compiled to WebAssembly, loaded only when someone scans (about 1 MB, cached).
 // Much more tolerant of tilt, curved packs and blur than the old JavaScript port.
@@ -982,14 +982,20 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
     const search = () => {
       body.innerHTML = `
         <div class="spread"><h1 style="margin:0">${mealName}</h1><button class="btn-link" data-x>Close</button></div>
-        <div class="row" style="margin-top:12px"><button class="btn btn-primary" data-scan style="flex:none">Scan</button>
-          <input id="fq" type="search" placeholder="Search foods" autocomplete="off" value="${esc(term)}"></div>
+        <form class="row" id="fform" style="margin-top:12px" action="#" novalidate><button type="button" class="btn btn-primary" data-scan style="flex:none">Scan</button>
+          <input id="fq" type="search" enterkeyhint="search" placeholder="Search foods" autocomplete="off" autocorrect="off" value="${esc(term)}"></form>
         <div class="row" style="margin-top:8px"><button class="btn btn-sm" data-online>Search online</button><button class="btn btn-sm" data-new>Create food</button></div>
         <div id="fl" class="list" style="margin-top:8px"></div>`;
       let t;
       $("#fq", body).oninput = (ev) => { term = ev.target.value.trim(); clearTimeout(t); t = setTimeout(() => find(false), 200); };
-      // The keyboard's Go/Search key searches Open Food Facts (an explicit action, so the rate limit is respected)
-      $("#fq", body).onkeydown = (ev) => { if (ev.key === "Enter" && term) { ev.preventDefault(); ev.target.blur(); body.querySelector("[data-online]")?.click(); } };
+      // The keyboard's Search key submits the form: search Open Food Facts (an explicit action, so the rate limit
+      // is respected). A form submit is reliable on iOS, unlike keydown during predictive text.
+      $("#fform", body).onsubmit = (ev) => {
+        ev.preventDefault();
+        term = $("#fq", body).value.trim();
+        $("#fq", body).blur();
+        if (term) body.querySelector("[data-online]")?.click();
+      };
       find(false);
     };
     const amount = (f) => {
