@@ -187,18 +187,48 @@ function pickExercise(exclude = []) {
 }
 
 // ---------- rest timer (survives reloads; drains left to right) ----------
+// Short beep when rest is over. iOS only allows audio after a tap, so the context is unlocked on the first touch.
+const Beep = {
+  ctx: null,
+  unlock() { try { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); this.ctx.resume(); } catch (e) { /* no audio */ } },
+  play() {
+    if (!this.ctx) return;
+    try {
+      [0, 0.25].forEach((t) => {
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain(), at = this.ctx.currentTime + t;
+        o.frequency.value = 880; o.connect(g); g.connect(this.ctx.destination);
+        g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.4, at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.18);
+        o.start(at); o.stop(at + 0.2);
+      });
+    } catch (e) { /* ignore */ }
+  },
+};
+document.addEventListener("touchstart", () => Beep.unlock(), { once: true, passive: true });
+document.addEventListener("click", () => Beep.unlock(), { once: true });
+
 const Rest = {
   end: Number(localStorage.getItem("gym.restEnd")) || 0,
   total: Number(localStorage.getItem("gym.restTotal")) || 120,
-  save() { localStorage.setItem("gym.restEnd", this.end); localStorage.setItem("gym.restTotal", this.total); },
-  start(seconds) {
+  ex: localStorage.getItem("gym.restEx"),
+  label: localStorage.getItem("gym.restLabel") || "",
+  save() {
+    localStorage.setItem("gym.restEnd", this.end); localStorage.setItem("gym.restTotal", this.total);
+    localStorage.setItem("gym.restEx", this.ex || ""); localStorage.setItem("gym.restLabel", this.label);
+  },
+  // Rest length per exercise: what you last adjusted it to wins over the routine's value
+  forEx(exId, fallback) { return Number(localStorage.getItem(`gym.rest.${exId}`)) || fallback || 120; },
+  start(seconds, exId, label) {
     if (!seconds) return;
+    this.ex = exId; this.label = label || "";
     this.total = seconds; this.end = Date.now() + seconds * 1000; this.buzzed = false; this.save(); this.tick();
   },
   add(s) {
     const left = Math.max(0, this.end - Date.now()) / 1000 + s;
     if (left <= 0) return this.stop();
-    this.end = Date.now() + left * 1000; this.total = Math.max(this.total, left); this.buzzed = false; this.save(); this.tick();
+    this.end = Date.now() + left * 1000; this.buzzed = false;
+    this.total = Math.max(15, this.total + s);  // the planned rest, remembered for this exercise
+    if (this.ex) localStorage.setItem(`gym.rest.${this.ex}`, this.total);
+    this.save(); this.tick();
   },
   stop() { this.end = 0; localStorage.removeItem("gym.restEnd"); this.tick(); },
   tick() {
@@ -208,8 +238,9 @@ const Rest = {
     el.classList.remove("hidden");
     el.classList.toggle("over", left <= 0);
     $("#rest-fill").style.transform = `scaleX(${Math.max(0, left / this.total)})`;
-    $("#rest-left").textContent = left <= 0 ? "Next set" : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-    if (left <= 0 && !this.buzzed) { this.buzzed = true; if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
+    $("#rest-left").textContent = left <= 0 ? "Go" : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    $("#rest-next").textContent = this.label;
+    if (left <= 0 && !this.buzzed) { this.buzzed = true; Beep.play(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
   },
 };
 setInterval(() => Rest.tick(), 250);
@@ -347,17 +378,43 @@ async function viewWorkout(id) {
       <label class="field" style="margin-top:24px">Notes<textarea id="wnotes" rows="3" placeholder="How it felt, machine settings, pain to watch...">${esc(w.notes)}</textarea></label>
       <button class="btn btn-danger btn-block" data-discard style="margin-top:28px">${live ? "Discard workout" : "Delete workout"}</button>`;
     tickClock();
+    setTimeout(markNext, 0);
   };
+  // The next set to do: first unticked set, in workout order
+  const nextSet = () => {
+    for (const e of w.exercises) for (const [i, s] of e.sets.entries()) if (!s.done) return { e, s, i };
+    return null;
+  };
+  const markNext = () => {
+    view.querySelectorAll("tr.next").forEach((r) => r.classList.remove("next"));
+    const n = live && nextSet();
+    if (n) view.querySelector(`tr[data-set="${n.s.id}"]`)?.classList.add("next");
+    return n;
+  };
+  const nextLabel = (n) => (n ? `Next: ${n.e.name}, set ${n.i + 1}, ${load(n.s.weight)} × ${repsText(n.s)}` : "All sets done: add an exercise or finish");
   const tickClock = () => { const c = $("#clock"); if (c) c.textContent = dur(mins(w.started_at, new Date().toISOString())); };
   clearInterval(clockTimer);
   if (live) clockTimer = setInterval(tickClock, 15000);
   render();
+  markNext();
 
   const saveField = async (tr, f, val) => {
     const s = allSets().find((x) => x.id == tr.dataset.set);
     if (!s || s[f] === val) return;
     s[f] = val;
     try { await patchSet(s.id, { [f]: val }); } catch (e) { fail(e); }
+  };
+  // Changing a set's weight or reps carries the change to the later unticked sets that still had the old value
+  // (going from 80 to 82.5 on set 1 updates sets 2 and 3 too). Sets you already changed are left alone.
+  const cascade = async (tr, f, oldVal, val) => {
+    const e = w.exercises.find((x) => x.exercise_id == tr.closest("[data-ex]").dataset.ex);
+    const idx = e.sets.findIndex((x) => x.id == tr.dataset.set);
+    for (const s of e.sets.slice(idx + 1)) {
+      if (s.done || s[f] !== oldVal) continue;
+      const input = view.querySelector(`tr[data-set="${s.id}"] [data-f="${f}"]`);
+      if (input) input.value = val ? num(val) : "";
+      await saveField(input.closest("tr"), f, val);
+    }
   };
   view.onchange = (ev) => {
     const inp = ev.target;
@@ -367,7 +424,9 @@ async function viewWorkout(id) {
     if (!tr || !inp.dataset.f) return;
     const val = inp.dataset.f === "weight" ? parseNum(inp.value) : Math.round(parseNum(inp.value));
     inp.value = val ? num(val) : "";
-    saveField(tr, inp.dataset.f, val);
+    const s = allSets().find((x) => x.id == tr.dataset.set);
+    const oldVal = s ? s[inp.dataset.f] : undefined;
+    saveField(tr, inp.dataset.f, val).then(() => { if (s && !s.done && oldVal !== val) cascade(tr, inp.dataset.f, oldVal, val); });
   };
   // Select the whole value on focus so typing replaces it
   view.onfocusin = (ev) => { if (ev.target.dataset?.f) setTimeout(() => ev.target.select(), 0); };
@@ -402,7 +461,15 @@ async function viewWorkout(id) {
         Object.assign(s, { weight, reps, reps_r: repsR, done: next ? 1 : 0 });
         tr.classList.toggle("done", next);
         b.setAttribute("aria-pressed", next);
-        if (next && live) Rest.start(e.rest_s);
+        const n = markNext();
+        if (next && live) {
+          // Rest always starts: the next exercise may not be added yet
+          Rest.start(Rest.forEx(e.exercise_id, e.rest_s), e.exercise_id, nextLabel(n));
+          if (!n) $("[data-finish]")?.classList.add("pulse");
+          // Bring the next set into view when it is in another exercise or off screen
+          const row = n && view.querySelector(`tr[data-set="${n.s.id}"]`);
+          if (row) setTimeout(() => row.scrollIntoView({ behavior: "smooth", block: n.e === e ? "nearest" : "center" }), 250);
+        }
         if (next && navigator.vibrate) navigator.vibrate(15);
         try {
           const r = await patchSet(s.id, rInput ? { weight, reps, reps_r: repsR, done: next } : { weight, reps, done: next });
@@ -413,6 +480,7 @@ async function viewWorkout(id) {
           }
         } catch (err) {
           s.done = next ? 0 : 1; tr.classList.toggle("done", !next); b.setAttribute("aria-pressed", !next);
+          markNext();
           if (next) Rest.stop();
           fail(err);
         }

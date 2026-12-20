@@ -146,3 +146,9 @@ textarea { font: inherit; color: var(--chalk); background: var(--rubber); border
   background: var(--c); color: var(--t); border-radius: 5px; font-size: 12px; font-weight: 800; writing-mode: vertical-rl; }
 .sets.uni td.in { width: 60px; }
 .sets.uni td.in:nth-of-type(3) { width: 72px; }
+.rest-time small { display: block; font-size: 12px; font-weight: 600; opacity: .9; margin-top: 3px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 46vw; margin-inline: auto; }
+/* the set to do next: blue ring on its plate, so the eye lands there after resting */
+.sets tr.next .plate { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(46, 111, 216, .25); }
+.pulse { animation: pulse 1.2s ease-in-out 3; }
+@keyframes pulse { 50% { transform: scale(1.08); } }

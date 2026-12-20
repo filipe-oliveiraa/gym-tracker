@@ -55,11 +55,21 @@ def main():
             page.get_by_role("button", name="Add exercise").click()
             page.locator("#ex-q").fill("bench press")
             page.locator(".pick", has_text="Bench Press").first.click()
-            page.get_by_label("Weight, set 1").fill("62,5")   # comma from the PT keypad
+            page.get_by_label("Weight, set 1").fill("60")
             page.get_by_label("Reps, set 1").fill("5")
+            page.get_by_label("Reps, set 1").blur()
+            page.get_by_role("button", name="Add set").click()          # set 2 copies set 1
+            expect(page.get_by_label("Weight, set 2")).to_have_value("60")
+            page.get_by_label("Weight, set 1").fill("62,5")   # comma from the PT keypad
+            page.get_by_label("Weight, set 1").blur()
+            expect(page.get_by_label("Weight, set 2")).to_have_value("62.5")  # change carried to the next set
+            expect(page.locator("tr.next")).to_have_count(1)
             page.get_by_label("Set 1 done").click()
             expect(page.locator("#rest")).to_be_visible()
+            expect(page.locator("#rest-next")).to_contain_text("Next: Bench Press, set 2, 62.5 × 5")
             expect(page.locator("tr.done")).to_have_count(1)
+            page.locator("#rest").get_by_role("button", name="15 seconds more").click()
+            assert page.evaluate("localStorage.getItem('gym.rest.1')") == "135"   # remembered for this exercise
 
             page.get_by_role("button", name="Plates").click()
             expect(page.locator(".sheet")).to_contain_text("20 + 1.25 kg per side")
@@ -67,7 +77,6 @@ def main():
             page.get_by_role("button", name="Close").click()
 
             # Connection drops mid-set: the tick stays, the change is queued, then synced
-            page.get_by_role("button", name="Add set").click()
             ctx.set_offline(True)
             page.get_by_label("Set 2 done").click()
             expect(page.locator("#sync")).to_be_visible()
