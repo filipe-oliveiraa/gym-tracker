@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "1.9.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "1.10.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 TAGS = [
     {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
     {"name": "Exercises", "description": "Shared exercise catalogue and per-person statistics."},
@@ -441,6 +441,8 @@ def delete_routine(rid: int):
 class WorkoutIn(BaseModel):
     user: str
     routine_id: int | None = None
+    day: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$",
+                            description="Log a workout you forgot, on a past local day (starts at 18:00 that day)")
 
 
 class WorkoutPatch(BaseModel):
@@ -579,9 +581,17 @@ def start_workout(body: WorkoutIn):
     else:
         hour = datetime.now(UTC).astimezone().hour  # TZ comes from the Supervisor
         name = "Morning workout" if hour < 12 else "Afternoon workout" if hour < 18 else "Evening workout"
+    started = now()
+    if body.day:
+        local = datetime.fromisoformat(f"{body.day}T18:00:00").astimezone()  # Pi local time (TZ from the Supervisor)
+        today = datetime.now(UTC).astimezone().date()
+        if local.date() > today:
+            raise HTTPException(422, "That day has not happened yet")
+        if local.date() < today:
+            started = local.astimezone(UTC).isoformat(timespec="seconds")
     with _lock:
         wid = ex("INSERT INTO workouts(user, name, routine_id, started_at) VALUES (?,?,?,?)",
-                 (body.user, name, body.routine_id, now()))
+                 (body.user, name, body.routine_id, started))
         w = q1("SELECT * FROM workouts WHERE id = ?", (wid,))
         for it in (routine or {}).get("items", []):
             add_exercise_to(w, it["exercise_id"], it["sets"], it["reps"], it["rest_s"], it["rir_plan"])
@@ -608,7 +618,11 @@ def patch_workout(wid: int, body: WorkoutPatch):
             if not q1("SELECT id FROM sets WHERE workout_id = ?", (wid,)):
                 ex("DELETE FROM workouts WHERE id = ?", (wid,))
                 return {"deleted": True}
-            ex("UPDATE workouts SET ended_at = COALESCE(ended_at, ?) WHERE id = ?", (now(), wid))
+            w = q1("SELECT started_at FROM workouts WHERE id = ?", (wid,))
+            start = datetime.fromisoformat(w["started_at"])
+            # Logged afterwards for a past day: give it a normal length instead of "26 hours"
+            end = start + timedelta(minutes=75) if datetime.now(UTC) - start > timedelta(hours=12) else datetime.now(UTC)
+            ex("UPDATE workouts SET ended_at = COALESCE(ended_at, ?) WHERE id = ?", (end.isoformat(timespec="seconds"), wid))
     return workout_full(wid)
 
 

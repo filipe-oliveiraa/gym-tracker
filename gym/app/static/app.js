@@ -331,10 +331,10 @@ function nextRoutine(routines, done) {
   return routines[(i + 1) % routines.length];
 }
 
-async function startWorkout(b, routineId) {
+async function startWorkout(b, routineId, day = null) {
   b.disabled = true;
   try {
-    const w = await api("workouts", { method: "POST", body: { user: S.user, routine_id: routineId ? Number(routineId) : null } });
+    const w = await api("workouts", { method: "POST", body: { user: S.user, routine_id: routineId ? Number(routineId) : null, ...(day ? { day } : {}) } });
     location.hash = `#/workout/${w.id}`;
   } catch (e) { fail(e); b.disabled = false; }
 }
@@ -342,6 +342,8 @@ async function startWorkout(b, routineId) {
 const secureHint = () => location.protocol === "http:" && S.config.https_url ? `<a class="item" href="${esc(S.config.https_url)}" style="border:0;padding-top:0">
   <div class="item-title" style="color:var(--blue)">Open the secure version</div>
   <div class="item-sub">Needed for the barcode scanner. Add it to the home screen instead of this one.</div></a>` : "";
+
+const sumOf = (list, k) => list.reduce((a, x) => a + (x[k] || 0), 0);
 
 // Home: a summary of today. Training happens in Train, food in Food.
 async function viewHome() {
@@ -358,12 +360,14 @@ async function viewHome() {
     <h2>Training</h2>
     ${active ? `<a class="continue" href="#/workout/${active.id}"><b>Continue ${esc(active.name)}</b>
         <div class="small">Started at ${fmtTime(active.started_at)}</div></a>`
-      : today.length ? `<a class="item" href="#/workout/${today[0].id}"><div class="item-title">Done today: ${esc(today[0].name)}</div>
-        <div class="item-sub">${today[0].sets} sets, ${kg(today[0].volume)} lifted${next ? `. Next time: ${esc(next.name)}` : ""}</div></a>`
-      : next ? `<div class="next-card"><div><div class="small muted">Next workout</div><div class="item-title" style="font-size:22px">${esc(next.name)}</div>
+      : next ? `${today.length ? `<a class="item" href="#/workout/${today[0].id}" style="margin-bottom:12px"><div class="item-title">Done today: ${esc(today.map((w) => w.name).join(", "))}</div>
+        <div class="item-sub">${sumOf(today, "sets")} set${sumOf(today, "sets") === 1 ? "" : "s"}, ${kg(sumOf(today, "volume"))} lifted</div></a>` : ""}`
+        +  `<div class="next-card"><div><div class="small muted">Next workout</div><div class="item-title" style="font-size:22px">${esc(next.name)}</div>
         <div class="item-sub">${esc(next.items.map((i) => i.name).join(", "))}</div></div>
         <button class="btn btn-primary btn-block btn-big" data-routine="${next.id}" style="margin-top:12px">Start ${esc(next.name)}</button>
         <a class="btn-link" href="#/train" style="display:inline-block;margin-top:10px">Other workout</a></div>`
+      : today.length ? `<a class="item" href="#/workout/${today[0].id}"><div class="item-title">Done today: ${esc(today[0].name)}</div>
+        <div class="item-sub">${today[0].sets} set${today[0].sets === 1 ? "" : "s"}, ${kg(today[0].volume)} lifted</div></a>`
       : `<a class="btn btn-primary btn-block btn-big" href="#/train">Go to Train</a>`}
     ${food ? `<h2 class="spread"><span>Food today</span><a class="btn-link small" href="#/food">Open</a></h2>
       <a href="#/food" class="home-macros" aria-label="Food today">${macroBlock(food.totals, food.goals || {})}</a>` : ""}
@@ -396,28 +400,28 @@ async function viewTrain(dayArg) {
     <div class="spread"><h1 style="margin:0">Train</h1>
       <div class="row"><a class="icon-btn btn" href="#/train/${shiftDay(day, -1)}" aria-label="Previous day">‹</a>
         <span class="small" style="min-width:84px;text-align:center">${dayLabel(day)}</span>
-        <a class="icon-btn btn" href="#/train/${shiftDay(day, 1)}" aria-label="Next day">›</a></div></div>
+        ${isToday ? `<span class="icon-btn btn" aria-hidden="true" style="opacity:.3">›</span>` : `<a class="icon-btn btn" href="#/train/${shiftDay(day, 1)}" aria-label="Next day">›</a>`}</div></div>
     ${active ? `<a class="continue" href="#/workout/${active.id}" style="margin-top:14px"><b>Continue ${esc(active.name)}</b>
         <div class="small">Started at ${fmtTime(active.started_at)}</div></a>` : ""}
     ${onDay.length ? `<h2>${isToday ? "Done today" : "Done this day"}</h2><div class="list">${onDay.map((w) => `<a class="item" href="#/workout/${w.id}">
         <div class="spread"><span class="item-title">${esc(w.name)}</span><span class="small muted">${fmtTime(w.started_at)}</span></div>
-        <div class="item-sub">${dur(mins(w.started_at, w.ended_at))}, ${w.sets} sets, ${kg(w.volume)} lifted</div>
+        <div class="item-sub">${dur(mins(w.started_at, w.ended_at))}, ${w.sets} set${w.sets === 1 ? "" : "s"}, ${kg(w.volume)} lifted</div>
         <div class="small" style="margin-top:4px">${esc(w.exercise_names.join(", "))}</div></a>`).join("")}</div>`
-      : !isToday ? `<p class="muted" style="margin-top:18px">Rest day. Nothing logged on ${dayLabel(day).toLowerCase()}.</p>` : ""}
-    ${isToday && !active ? `<h2>Start a workout</h2>
+      : !isToday ? `<p class="muted" style="margin-top:18px">Rest day. Nothing logged on this day.</p>` : ""}
+    ${!active ? `<h2>${isToday ? "Start a workout" : "Forgot to log one? Add it to this day"}</h2>
       ${routines.length ? `<div class="list">${routines.map((r) => `<div class="item spread${next && r.id === next.id ? " is-next" : ""}"><div>
           <div class="item-title">${esc(r.name)}${next && r.id === next.id ? ` <span class="chip">Next</span>` : ""}</div>
           <div class="item-sub">${esc(r.items.map((i) => i.name).join(", ")) || "No exercises yet"}</div></div>
           <button class="btn btn-sm ${next && r.id === next.id ? "btn-primary" : ""}" data-routine="${r.id}" aria-label="Start ${esc(r.name)}">Start</button></div>`).join("")}</div>`
         : `<p class="muted">Save your usual sessions (Push, Pull, Legs) as routines: every set then opens with last time's weights.</p>`}
-      <button class="btn btn-block" data-start style="margin-top:12px">Start empty workout</button>` : ""}
+      <button class="btn btn-block" data-start style="margin-top:12px">${isToday ? "Start empty workout" : "Empty workout on this day"}</button>` : ""}
     ${!isToday ? `<a class="btn-link" href="#/train" style="display:inline-block;margin-top:18px">Back to today</a>` : ""}
     <h2>Routines</h2>
     <div class="row"><a class="btn btn-sm" href="#/routines">Edit routines</a><a class="btn btn-sm" href="#/routine/new">New routine</a></div>`;
   view.onclick = (ev) => {
     const b = ev.target.closest("button");
     if (!b) return;
-    if (b.hasAttribute("data-start") || b.dataset.routine) startWorkout(b, b.dataset.routine);
+    if (b.hasAttribute("data-start") || b.dataset.routine) startWorkout(b, b.dataset.routine, isToday ? null : day);
   };
 }
 
@@ -518,7 +522,8 @@ async function viewWorkout(id) {
     return n;
   };
   const nextLabel = (n) => (n ? `Next: ${n.e.name}, ${n.s.kind === "warmup" ? "warm-up" : n.s.kind === "drop" ? "drop set" : `set ${n.e.sets.slice(0, n.i + 1).filter((x) => x.kind === "normal").length}`}, ${load(n.s.weight)} × ${repsText(n.s)}${n.s.target_rir != null ? `, RIR ${n.s.target_rir}` : ""}` : "All sets done: add an exercise or finish");
-  const tickClock = () => { const c = $("#clock"); if (c) c.textContent = dur(mins(w.started_at, new Date().toISOString())); };
+  // A workout added afterwards to a past day has no running clock
+  const tickClock = () => { const c = $("#clock"); if (!c) return; const m = mins(w.started_at, new Date().toISOString()); c.textContent = m > 720 ? "logged afterwards" : dur(m); };
   clearInterval(clockTimer);
   if (live) clockTimer = setInterval(tickClock, 15000);
   render();
@@ -757,7 +762,7 @@ async function viewHistory() {
   view.innerHTML = `<h1>Progress</h1>${progressSeg("history")}` + (list.length ? `<div class="list">` + list.map((w) => `
     <a class="item" href="#/workout/${w.id}">
       <div class="spread"><span class="item-title">${esc(w.name)}${w.source === "import" ? ` <span class="chip">Imported</span>` : ""}</span><span class="small muted">${fmtDate(w.started_at)}</span></div>
-      <div class="item-sub">${dur(mins(w.started_at, w.ended_at))}, ${w.sets} sets, ${kg(w.volume)} lifted</div>
+      <div class="item-sub">${dur(mins(w.started_at, w.ended_at))}, ${w.sets} set${w.sets === 1 ? "" : "s"}, ${kg(w.volume)} lifted</div>
       <div class="small" style="margin-top:4px">${esc(w.exercise_names.join(", "))}</div></a>`).join("") + `</div>`
     : `<p class="muted">Finished workouts show up here.</p><a class="btn btn-primary" href="#/train">Start a workout</a>`);
 }

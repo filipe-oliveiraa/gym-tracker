@@ -7,8 +7,8 @@ What the app does today, from the user's side. Keep this in sync with every rele
 
 ## Navigation
 Five tabs at the bottom:
-- **Home**: a summary of today. The next workout of the rotation (the routine after the last one done, Push > Pull > Legs > ...) with one big Start button, or "Continue" while one is open, or what was done today. Food today as macro bars. This week and recent records.
-- **Train**: where training happens. Start any routine (the next one is marked) or an empty workout. ‹ › moves through days, like Food: every day shows what was done ("Rest day" when nothing). Links to edit routines.
+- **Home**: a summary of today. The next workout of the rotation (the routine after the last one done, Push > Pull > Legs > ...) with one big Start button, or "Continue" while one is open. After a workout the next routine stays there, under what was done today. Food today as macro bars. This week and recent records.
+- **Train**: where training happens. Start any routine (the next one is marked) or an empty workout. ‹ › moves through days, like Food (not into the future): every day shows what was done ("Rest day" when nothing), and a past day lets you add a workout you forgot to log (routine or empty; it is dated that day at 18:00 and saved with 75 minutes). Links to edit routines.
 - **Food**: the food log (below).
 - **Progress**: History and Exercises (records, charts, how weight is logged, machines).
 - **Me**: switch person, goals, routines, exports, API docs.

@@ -1,5 +1,5 @@
 import importlib
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -709,3 +709,19 @@ def test_online_search_budget_and_cache(client, off):
         r = client.get("/api/foods", params={"q": f"term{i}", "online": True})
         assert r.status_code == 200                            # past the budget: local results, no error
     assert len([u for u in off if "search.pl" in u]) == 8      # at most 8 searches a minute reach Open Food Facts
+
+
+
+def test_log_a_workout_on_a_past_day(client):
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    w = client.post("/api/workouts", json={"user": "Filipe", "day": yesterday}).json()
+    assert w["started_at"].startswith(yesterday) or w["started_at"][:10] == yesterday
+    bench = ex_id(client, "Bench Press")
+    w = client.post(f"/api/workouts/{w['id']}/exercises", json={"exercise_id": bench}).json()
+    s = w["exercises"][0]["sets"][0]
+    client.patch(f"/api/sets/{s['id']}", json={"weight": 60, "reps": 8, "done": True})
+    done = client.patch(f"/api/workouts/{w['id']}", json={"finish": True}).json()
+    start, end = (datetime.fromisoformat(done[k]) for k in ("started_at", "ended_at"))
+    assert end - start == timedelta(minutes=75)                    # not "26 hours"
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    assert client.post("/api/workouts", json={"user": "Filipe", "day": tomorrow}).status_code == 422
