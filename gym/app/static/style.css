@@ -153,11 +153,24 @@ textarea { font: inherit; color: var(--chalk); background: var(--rubber); border
 .pulse { animation: pulse 1.2s ease-in-out 3; }
 @keyframes pulse { 50% { transform: scale(1.08); } }
 /* food */
-.kcal { margin: 16px 0 10px; }
-.kcal b { font-size: 44px; font-weight: 800; line-height: 1; margin-right: 6px; }
-.macro { margin-top: 10px; }
-.macro-bar { height: 8px; background: var(--rubber); border-radius: 99px; overflow: hidden; margin-top: 4px; }
-.macro-bar div { height: 100%; background: var(--blue); border-radius: 99px; }
+/* macro bars: solid = eaten, light = the food being added, red when calories go over */
+.macros { margin-top: 14px; }
+.macro { margin-top: 12px; }
+.macro-label { font-weight: 700; }
+.macro-pct { font-weight: 800; }
+.macro-kcal .macro-label, .macro-kcal .macro-pct { font-size: 20px; }
+.macro-bar { display: flex; height: 10px; background: var(--rubber); border-radius: 99px; overflow: hidden; margin: 5px 0 4px; }
+.macro-kcal .macro-bar { height: 14px; }
+.macro-bar .now { background: var(--blue); }
+.macro-bar .add { background: var(--blue); opacity: .45; transition: width .12s; }
+.macro-bar.is-over .add, .macro-bar.is-over .now { background: var(--yellow); }
+.macro-kcal .macro-bar.is-over .add, .macro-kcal .macro-bar.is-over .now { background: var(--red); }
+.macro .arrow { color: var(--dust); }
+.macro .over { color: var(--red); font-weight: 700; }
+.stepper { display: flex; align-items: flex-end; gap: 8px; margin-top: 12px; }
+.stepper .btn { min-width: 56px; min-height: 48px; font-size: 24px; }
+.stepper input { text-align: center; font-size: 22px; font-weight: 800; }
+input[type="range"] { width: 100%; margin: 14px 0 4px; accent-color: var(--blue); min-height: 0; padding: 0; background: transparent; }
 h2.spread { display: flex; }
 .cam { width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 12px; margin-top: 12px; object-fit: cover; }
 label.btn { cursor: pointer; }

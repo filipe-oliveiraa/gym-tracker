@@ -698,6 +698,25 @@ const dayLabel = (day) => {
   return day === t ? "Today" : day === shiftDay(t, -1) ? "Yesterday" : fmtDate(day + "T12:00:00");
 };
 
+// kcal and the three macros against the goals. With `add` (a food being added) each bar shows what you have now
+// (solid) and what this food adds (light), and the text says where you end up and what is left.
+const MACROS = [["kcal", "Calories", "kcal"], ["protein", "Protein", "g"], ["carbs", "Carbs", "g"], ["fat", "Fat", "g"]];
+function macroBlock(totals, goals = {}, add = null) {
+  return `<div class="macros">${MACROS.map(([k, label, unit]) => {
+    const cur = totals[k] || 0, plus = add ? add[k] || 0 : 0, after = cur + plus, goal = goals[k];
+    const pct = (v) => (goal ? Math.min(100, (v / goal) * 100) : 0);
+    const over = goal && after > goal;
+    const head = add ? `${r0(cur)} <span class="arrow">+ ${r0(plus)}</span> = <b>${r0(after)}</b>` : `<b>${r0(after)}</b>`;
+    const tail = goal ? (over ? `<span class="${k === "kcal" ? "over" : "muted"}">${r0(after - goal)} ${unit} over</span>`
+      : `${r0(goal - after)} ${unit} left`) : `<span class="muted">no goal</span>`;
+    return `<div class="macro${k === "kcal" ? " macro-kcal" : ""}" data-macro="${k}">
+      <div class="spread"><span class="macro-label">${label}</span><span class="macro-pct">${goal ? `${r0((after / goal) * 100)}%` : ""}</span></div>
+      <div class="macro-bar${over ? " is-over" : ""}"><div class="now" style="width:${pct(cur)}%"></div><div class="add" style="width:${Math.max(0, pct(after) - pct(cur))}%"></div></div>
+      <div class="spread small"><span>${head}${goal ? ` <span class="muted">of ${r0(goal)} ${unit}</span>` : ` ${unit}`}</span><span>${tail}</span></div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
 // Loads the barcode library only when someone scans (330 KB)
 function zxing() {
   if (window.ZXing) return Promise.resolve(window.ZXing);
@@ -749,7 +768,7 @@ function scanBarcode() {
 }
 
 // Bottom sheet flow: find a food (recent, search, online, scan, create), then choose the amount. Resolves on add.
-function addFoodFlow(day, meal) {
+function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
   return new Promise((resolve) => {
     let sh, body;
     const close = (v) => { closeSheet(); resolve(v); };
@@ -782,19 +801,32 @@ function addFoodFlow(day, meal) {
     const amount = (f) => {
       let g = f.last_grams || f.serving_g || 100;
       const chips = [...new Set([f.serving_g, f.last_grams, 100].filter(Boolean))];
+      const step = f.unit === "ml" ? 25 : g >= 100 ? 10 : 5;
+      const max = Math.max(500, (f.serving_g || 0) * 3, g * 2);
+      // Live update without re-rendering, so the keyboard and the slider keep focus
+      const update = (from) => {
+        if (from !== "input") $("#fg", body).value = num(g);
+        if (from !== "slider") $("#fr", body).value = Math.min(g, max);
+        $("#mb", body).innerHTML = macroBlock(dayData.totals, dayData.goals, per(f, g));
+        body.querySelectorAll("[data-g]").forEach((c) => c.classList.toggle("btn-primary", Number(c.dataset.g) === g));
+      };
       const render = () => {
-        const m = per(f, g);
         body.innerHTML = `
           <div class="spread"><button class="btn-link" data-back>Back</button><button class="btn-link" data-x>Close</button></div>
-          <h1 style="margin:4px 0 2px">${esc(f.name)}</h1><p class="muted">${esc(f.brand || "")}</p>
-          <div class="row">${chips.map((c) => `<button class="btn btn-sm${c === g ? " btn-primary" : ""}" data-g="${c}">${c === f.serving_g && f.serving_label ? esc(f.serving_label) : `${num(c)} ${f.unit}`}</button>`).join("")}</div>
-          <label class="field" style="margin-top:12px">Amount, ${f.unit}<input id="fg" inputmode="decimal" value="${num(g)}"></label>
-          <div class="figures" style="margin-top:14px">
-            <div class="figure"><b>${r0(m.kcal)}</b><span class="small muted">kcal</span></div>
-            <div class="figure"><b style="font-size:24px">P ${r0(m.protein)}  C ${r0(m.carbs)}  F ${r0(m.fat)}</b><span class="small muted">grams</span></div></div>
-          <button class="btn btn-primary btn-block btn-big" data-add style="margin-top:18px">Add to ${mealName.toLowerCase()}</button>`;
-        $("#fg", body).oninput = (ev) => { g = parseNum(ev.target.value); const m2 = per(f, g); const fig = body.querySelectorAll(".figure b");
-          fig[0].textContent = r0(m2.kcal); fig[1].textContent = `P ${r0(m2.protein)}  C ${r0(m2.carbs)}  F ${r0(m2.fat)}`; };
+          <h1 style="margin:4px 0 2px">${esc(f.name)}</h1>
+          <p class="muted small">${f.brand ? `${esc(f.brand)}, ` : ""}per 100 ${f.unit}: ${r0(f.kcal)} kcal, P ${num(f.protein)} C ${num(f.carbs)} F ${num(f.fat)}</p>
+          <div class="row" style="flex-wrap:wrap">${chips.map((c) => `<button class="btn btn-sm" data-g="${c}">${c === f.serving_g && f.serving_label ? esc(f.serving_label) : `${num(c)} ${f.unit}`}</button>`).join("")}</div>
+          <div class="stepper">
+            <button class="btn" data-step="-${step}" aria-label="${step} ${f.unit} less">−</button>
+            <label class="field" style="flex:1">Amount, ${f.unit}<input id="fg" inputmode="decimal" value="${num(g)}"></label>
+            <button class="btn" data-step="${step}" aria-label="${step} ${f.unit} more">+</button>
+          </div>
+          <input id="fr" type="range" min="0" max="${max}" step="${step}" value="${Math.min(g, max)}" aria-label="Amount slider">
+          <div id="mb"></div>
+          <button class="btn btn-primary btn-block btn-big" data-add style="margin-top:14px">Add to ${mealName.toLowerCase()}</button>`;
+        $("#fg", body).oninput = (ev) => { g = parseNum(ev.target.value); update("input"); };
+        $("#fr", body).oninput = (ev) => { g = Number(ev.target.value); update("slider"); };
+        update();
       };
       render();
       body.onclick = async (ev) => {
@@ -802,7 +834,8 @@ function addFoodFlow(day, meal) {
         if (!b) return;
         if (b.hasAttribute("data-x")) return close(null);
         if (b.hasAttribute("data-back")) { body.onclick = searchClick; return search(); }
-        if (b.dataset.g) { g = Number(b.dataset.g); return render(); }
+        if (b.dataset.g) { g = Number(b.dataset.g); return update(); }
+        if (b.dataset.step) { g = Math.max(0, Math.round((g + Number(b.dataset.step)) / step) * step); return update(); }
         if (b.hasAttribute("data-add")) {
           if (!(g > 0)) return toast("Enter an amount");
           b.disabled = true;
@@ -876,17 +909,12 @@ async function viewFood(dayArg) {
     api(`nutrition/day?user=${U()}&day=${day}`), api(`nutrition/day?user=${U()}&day=${shiftDay(day, -1)}`),
   ]);
   const g = d.goals || {};
-  const bar = (label, v, goal, unit = "g") => `<div class="macro"><div class="spread small"><span>${label}</span>
-      <span class="muted">${r0(v)}${goal ? ` of ${r0(goal)}` : ""} ${unit}</span></div>
-      <div class="macro-bar"><div style="width:${goal ? Math.min(100, (v / goal) * 100) : 0}%"></div></div></div>`;
-  const left = g.kcal ? g.kcal - d.totals.kcal : null;
   view.innerHTML = `
     <div class="spread"><h1 style="margin:0">Food</h1>
       <div class="row"><a class="icon-btn btn" href="#/food/${shiftDay(day, -1)}" aria-label="Previous day">‹</a>
         <span class="small" style="min-width:84px;text-align:center">${dayLabel(day)}</span>
         <a class="icon-btn btn" href="#/food/${shiftDay(day, 1)}" aria-label="Next day">›</a></div></div>
-    <div class="kcal"><b>${r0(d.totals.kcal)}</b><span class="muted">${g.kcal ? ` of ${r0(g.kcal)} kcal, ${left >= 0 ? `${r0(left)} left` : `${r0(-left)} over`}` : " kcal"}</span></div>
-    ${bar("Protein", d.totals.protein, g.protein)}${bar("Carbs", d.totals.carbs, g.carbs)}${bar("Fat", d.totals.fat, g.fat)}
+    ${macroBlock(d.totals, g)}
     <button class="btn btn-primary btn-block btn-big" data-quick style="margin-top:16px">Scan or add food</button>
     ${MEALS.map(([m, label]) => {
       const items = d.meals[m];
@@ -904,8 +932,8 @@ async function viewFood(dayArg) {
     const b = ev.target.closest("button");
     if (!b) return;
     try {
-      if (b.hasAttribute("data-quick")) { if (await addFoodFlow(day, mealNow())) reload(); return; }
-      if (b.dataset.add) { if (await addFoodFlow(day, b.dataset.add)) reload(); return; }
+      if (b.hasAttribute("data-quick")) { if (await addFoodFlow(day, mealNow(), d)) reload(); return; }
+      if (b.dataset.add) { if (await addFoodFlow(day, b.dataset.add, d)) reload(); return; }
       if (b.dataset.repeat) { await api("nutrition/copy", { method: "POST", body: { user: S.user, from_day: shiftDay(day, -1), to_day: day, meal: b.dataset.repeat } }); toast("Added"); return reload(); }
       if (b.dataset.entry) {
         const x = Object.values(d.meals).flat().find((e) => e.id == b.dataset.entry);
@@ -930,17 +958,46 @@ async function viewFood(dayArg) {
         return;
       }
       if (b.hasAttribute("data-goals")) {
-        const sh = openSheet(`<div class="spread"><h1 style="margin:0">Daily goals</h1><button class="btn-link" data-x>Close</button></div>
-          <div class="row" style="margin-top:12px">${[["kcal", "kcal"], ["protein", "Protein, g"], ["carbs", "Carbs, g"], ["fat", "Fat, g"]].map(([k, l]) =>
-            `<label class="field" style="flex:1">${l}<input data-k="${k}" inputmode="decimal" value="${g[k] ? r0(g[k]) : ""}"></label>`).join("")}</div>
-          <p class="small muted" style="margin-top:8px">Leave a box empty for no goal.</p>
-          <button class="btn btn-primary btn-block btn-big" data-save style="margin-top:16px">Save goals</button>`);
+        // Macros in grams or as % of the calories (4 kcal/g protein and carbs, 9 kcal/g fat)
+        const KCAL = { protein: 4, carbs: 4, fat: 9 };
+        let mode = "g";
+        const sh = openSheet("");
+        const sb = sh.querySelector(".sheet-body");
         sh.onclick = (e2) => { if (e2.target === sh) closeSheet(); };
-        sh.querySelector(".sheet-body").onclick = async (e2) => {
+        const vals = { kcal: g.kcal || null, protein: g.protein || null, carbs: g.carbs || null, fat: g.fat || null };
+        const summary = () => {
+          const fromMacros = ["protein", "carbs", "fat"].reduce((a, k) => a + (vals[k] || 0) * KCAL[k], 0);
+          const parts = ["protein", "carbs", "fat"].map((k) => `${k[0].toUpperCase() + k.slice(1)} ${vals[k] ? r0(vals[k]) : 0} g${vals.kcal ? ` (${r0(((vals[k] || 0) * KCAL[k] / vals.kcal) * 100)}%)` : ""}`);
+          return `${parts.join(", ")}. Macros add up to ${r0(fromMacros)} kcal${vals.kcal ? ` of ${r0(vals.kcal)}` : ""}.`;
+        };
+        const render = () => {
+          sb.innerHTML = `<div class="spread"><h1 style="margin:0">Daily goals</h1><button class="btn-link" data-x>Close</button></div>
+            <label class="field" style="margin-top:12px">Calories, kcal<input data-k="kcal" inputmode="decimal" value="${vals.kcal ? r0(vals.kcal) : ""}"></label>
+            <div class="seg" style="margin-top:14px"><button data-mode="g" class="${mode === "g" ? "on" : ""}">Grams</button><button data-mode="pct" class="${mode === "pct" ? "on" : ""}">% of calories</button></div>
+            <div class="row" style="margin-top:10px">${["protein", "carbs", "fat"].map((k) => `<label class="field" style="flex:1">${k[0].toUpperCase() + k.slice(1)}, ${mode === "g" ? "g" : "%"}
+              <input data-k="${k}" inputmode="decimal" value="${vals[k] ? (mode === "g" ? r0(vals[k]) : vals.kcal ? r0((vals[k] * KCAL[k] / vals.kcal) * 100) : "") : ""}"></label>`).join("")}</div>
+            <p class="small muted" id="gsum" style="margin-top:10px">${summary()}</p>
+            <p class="small muted">Leave a box empty for no goal.</p>
+            <button class="btn btn-primary btn-block btn-big" data-save style="margin-top:12px">Save goals</button>`;
+          sb.oninput = (e2) => {
+            const k = e2.target.dataset.k;
+            if (!k) return;
+            const v = e2.target.value.trim() ? parseNum(e2.target.value) : null;
+            if (k === "kcal" || mode === "g") vals[k] = v;
+            else vals[k] = v != null && vals.kcal ? (vals.kcal * v / 100) / KCAL[k] : null;
+            $("#gsum", sb).textContent = summary();
+          };
+        };
+        render();
+        sb.onclick = async (e2) => {
           const bb = e2.target.closest("button");
-          if (bb?.hasAttribute("data-x")) return closeSheet();
-          if (bb?.hasAttribute("data-save")) {
-            const vals = Object.fromEntries([...sh.querySelectorAll("[data-k]")].map((i) => [i.dataset.k, i.value.trim() ? parseNum(i.value) : null]));
+          if (!bb) return;
+          if (bb.hasAttribute("data-x")) return closeSheet();
+          if (bb.dataset.mode) {
+            if (bb.dataset.mode === "pct" && !vals.kcal) return toast("Set the calories first");
+            mode = bb.dataset.mode; return render();
+          }
+          if (bb.hasAttribute("data-save")) {
             try { await api(`nutrition/goals?user=${U()}`, { method: "PUT", body: vals }); closeSheet(); reload(); } catch (e) { fail(e); }
           }
         };
