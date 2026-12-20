@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.0
+### Features
+- Finished exercises fold to one line, records per machine, weekly food view
+
 ## 0.19.0
 ### Features
 - Compact Train and Home; routines manager with rotation order
