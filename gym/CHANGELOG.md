@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.1
+### Fixes
+- Online food search works again (Open Food Facts moved full-text search to Search-a-licious)
+
 ## 0.21.0
 ### Features
 - Go-up hints from rep ranges (double progression) and a cardio log with a weekly goal
