@@ -173,6 +173,7 @@ def main():
                 page.get_by_role("button", name="Add exercise").click()
                 page.locator("#ex-q").fill(name)
                 page.locator(".pick", has_text=name).first.click()
+                expect(page.locator("section.ex", has_text=name)).to_be_visible()   # wait for the re-render
             curl = page.locator("section.ex", has_text="Dumbbell Curl")
             tri = page.locator("section.ex", has_text="Triceps Pushdown")
             curl.get_by_role("button", name="More for Dumbbell Curl").click()
