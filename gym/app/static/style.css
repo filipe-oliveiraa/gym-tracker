@@ -132,6 +132,8 @@ tr.done .plate { background: var(--green); border-color: var(--green); color: #f
 .seg { display: flex; background: var(--rubber); border-radius: 12px; padding: 3px; }
 .seg button { flex: 1; min-height: 36px; font-size: 15px; background: transparent; color: var(--dust); border-radius: 9px; }
 .seg button.on { background: var(--steel); color: var(--chalk); }
+.seg-sm { margin: 6px 0 4px; }
+.seg-sm button { min-height: 44px; font-size: 14px; }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

@@ -8,6 +8,9 @@
 - Edit or archive exercises (rename, change muscle, hide unused seeds).
 
 ## Later
+- Records and progress chart per machine (today they mix machines).
+- Replace an exercise inside a workout (machine taken, do a similar one).
+- Food: favourites with categories (e.g. Protein) and suggestions per meal based on what is logged most at breakfast, lunch, dinner, snacks.
 - Nutrition: bulk import of food history; weekly averages; INSA food composition table as generic foods (check reuse terms); recipes made of several foods (next: Filipe logs a recipe as a new food today).
 - Live barcode scanning on iOS without HTTPS is impossible; keep the photo path.
 - In-app restore from `gym-snapshot.db` (today it needs host access).

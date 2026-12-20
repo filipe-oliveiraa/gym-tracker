@@ -204,6 +204,27 @@ def main():
             page.get_by_role("button", name="Discard workout").click()
             expect(page.get_by_role("button", name="Start empty workout")).to_be_visible()
 
+            # Machines: name two cable towers on the exercise, then pick one inside a workout
+            page.get_by_role("link", name="Exercises").click()
+            page.locator(".item", has_text="Triceps Pushdown").first.click()
+            for m in ("Big cables", "Small cables"):
+                page.locator("#vname").fill(m)
+                page.locator("#vname").press("Enter")
+                expect(page.locator(".list")).to_contain_text(m)
+            page.locator('#tabs a[data-tab="home"]').click()
+            page.get_by_role("button", name="Start empty workout").click()
+            page.get_by_role("button", name="Add exercise").click()
+            page.locator("#ex-q").fill("Triceps Pushdown")
+            page.locator(".pick", has_text="Triceps Pushdown").first.click()
+            tri = page.locator("section.ex", has_text="Triceps Pushdown")
+            expect(tri.get_by_role("radio", name="Big cables")).to_have_attribute("aria-checked", "true")
+            tri.get_by_role("radio", name="Small cables").click()
+            expect(tri.get_by_role("radio", name="Small cables")).to_have_attribute("aria-checked", "true")
+            shot("machines")
+            page.once("dialog", lambda d: d.accept())
+            page.get_by_role("button", name="Discard workout").click()
+            expect(page.get_by_role("button", name="Start empty workout")).to_be_visible()
+
             # Food: scan a product from a photo, log it, set goals, find a hand-made food by search
             import json as _json
             png = Path(data) / "ean.png"

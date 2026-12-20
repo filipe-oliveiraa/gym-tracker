@@ -278,18 +278,21 @@ function platesFor(total, bar) {
   for (const p of PLATES) while (side >= p - 1e-9) { out.push(p); side = Math.round((side - p) * 1000) / 1000; }
   return { out, rest: side * 2 };
 }
-function plateSheet(weight) {
+function plateSheet(weight, perSide = false) {
+  // perSide: the exercise is logged as plates on each side (weight_mode "each"), the bar not included
   let bar = Number(localStorage.getItem("gym.bar")) || 20;
   const sh = openSheet("");
   const body = sh.querySelector(".sheet-body");
   sh.onclick = (ev) => { if (ev.target === sh) closeSheet(); };
   const render = () => {
-    const { out, rest } = platesFor(weight, bar);
+    const total = perSide ? bar + 2 * (weight || 0) : weight;
+    const { out, rest } = platesFor(total, bar);
     body.innerHTML = `<div class="spread"><h1 style="margin:0">Plates</h1><button class="btn-link" data-x>Close</button></div>
-      <label class="field" style="margin-top:14px">Total weight, kg<input id="pw" inputmode="decimal" value="${weight ? num(weight) : ""}"></label>
+      <label class="field" style="margin-top:14px">${perSide ? "Plates on each side, kg" : "Total weight, kg"}<input id="pw" inputmode="decimal" value="${weight ? num(weight) : ""}"></label>
+      ${perSide ? `<p class="small muted">With the bar: ${kg(total)} in total</p>` : ""}
       <div class="seg" style="margin-top:12px">${[20, 15, 10].map((b) => `<button data-bar="${b}" class="${b === bar ? "on" : ""}">${b} kg bar</button>`).join("")}</div>
       <h2>Each side</h2>
-      ${weight < bar ? `<p class="muted">Lighter than the bar.</p>` : out.length ? `<div class="plates">${out.map((p) =>
+      ${total < bar ? `<p class="muted">Lighter than the bar.</p>` : out.length ? `<div class="plates">${out.map((p) =>
         `<span class="plate-chip" style="--c:${PLATE_COLOR[p]};--h:${40 + p * 2.4}px;--t:${[15, 5, 2.5, 1.25].includes(p) ? "var(--iron)" : "#fff"}">${num(p)}</span>`).join("")}</div>
         <p class="muted" style="margin-top:10px">${out.map(num).join(" + ")} kg per side</p>` : `<p class="muted">Just the bar.</p>`}
       ${rest > 0.001 ? `<p class="muted">${kg(rest)} can't be made with standard plates.</p>` : ""}`;
@@ -393,6 +396,8 @@ async function viewWorkout(id) {
           <div class="spread"><a class="ex-name" href="#/exercise/${e.exercise_id}">${esc(e.name)}</a>
             <div class="row">${e.equipment === "Barbell" ? `<button class="btn btn-sm" data-plates="${e.exercise_id}">Plates</button>` : ""}
             <button class="icon-btn" data-menu="${e.exercise_id}" aria-label="More for ${esc(e.name)}">⋯</button></div></div>
+          ${e.variants && e.variants.length ? `<div class="seg seg-sm" role="radiogroup" aria-label="Machine for ${esc(e.name)}">${e.variants.map((v) =>
+            `<button data-variant="${esc(v)}" role="radio" aria-checked="${v === e.variant}" class="${v === e.variant ? "on" : ""}">${esc(v)}</button>`).join("")}</div>` : ""}
           ${loadHint(e) ? `<div class="ex-last">${loadHint(e)}</div>` : ""}
           <div class="ex-last">${e.previous.length ? `Last time ${setsText(e.previous)}` : "First time logging this one"}</div>
           ${e.last_note && !e.note ? `<div class="ex-last">Last note: ${esc(e.last_note)}</div>` : ""}
@@ -547,11 +552,21 @@ async function viewWorkout(id) {
         }
         return;
       }
+      if (b.dataset.variant) {
+        // Other machine: sets not ticked yet take that machine's last values (weights differ between machines)
+        const exId = b.closest("[data-ex]").dataset.ex;
+        if (b.classList.contains("on")) return;
+        await Outbox.flush?.();
+        w = await api(`workouts/${id}/exercises/${exId}`, { method: "PATCH", body: { variant: b.dataset.variant } }).catch(fail) || w;
+        render();
+        return;
+      }
       if (b.dataset.plates) {
         const sec = b.closest("[data-ex]");
         const rows = [...sec.querySelectorAll("tr[data-set]")];
         const row = rows.find((r) => !r.classList.contains("done")) || rows[rows.length - 1];
-        return plateSheet(row ? parseNum($('[data-f="weight"]', row).value) : 0);
+        const exo = w.exercises.find((x) => x.exercise_id == sec.dataset.ex);
+        return plateSheet(row ? parseNum($('[data-f="weight"]', row).value) : 0, exo?.weight_mode === "each");
       }
       if (b.hasAttribute("data-kind")) {
         const tr = b.closest("tr");
@@ -740,14 +755,28 @@ async function viewExercise(id) {
       <div class="seg" role="radiogroup" aria-label="Sides" style="margin-top:8px">
         <button data-uni="0" class="${!st.exercise.unilateral ? "on" : ""}">Both sides together</button>
         <button data-uni="1" class="${st.exercise.unilateral ? "on" : ""}">One side at a time</button></div>
+      <h2>Machines</h2>
+      <p class="small muted">Do it on more than one machine (say a big and a small cable tower)? Name them and pick one in the workout; each keeps its own last weights.</p>
+      <form id="vform" class="row" novalidate><input id="vname" placeholder="Machine name, e.g. Big cables" maxlength="30" autocomplete="off" enterkeyhint="done">
+        <button class="btn" style="flex:none">Add</button></form>
+      ${(st.exercise.variants || []).length ? `<div class="list" style="margin-top:8px">${st.exercise.variants.map((v, i) => `<div class="item spread"><span>${esc(v)}</span>
+        <button class="btn btn-sm" data-vdel="${i}" aria-label="Remove ${esc(v)}">Remove</button></div>`).join("")}</div>` : ""}
       <p class="small muted" style="margin-top:8px">Applies to every workout with this exercise, past ones included. Shared with everyone.</p>`;
+    $("#vform").onsubmit = (ev) => {
+      ev.preventDefault();
+      const v = $("#vname").value.trim();
+      if (v) saveVariants([...(st.exercise.variants || []), v]);
+    };
   };
+  const saveVariants = (variants) => api(`exercises/${id}`, { method: "PATCH", body: { variants } })
+    .then((ex) => { st.exercise = ex; S.exercises = null; render(); toast("Saved"); }).catch(fail);
   render();
   view.onclick = (ev) => {
     const b = ev.target.closest("button");
-    if (!b) return;
+    if (!b || b.closest("#vform")) return;
     if (b.hasAttribute("data-back")) return history.length > 1 ? history.back() : (location.hash = "#/exercises");
     if (b.dataset.m) { metric = b.dataset.m; localStorage.setItem("gym.metric", metric); render(); }
+    if (b.dataset.vdel) return saveVariants(st.exercise.variants.filter((_, i) => i != b.dataset.vdel));
     if (b.dataset.wm || b.dataset.uni) {
       const body = b.dataset.wm ? { weight_mode: b.dataset.wm } : { unilateral: b.dataset.uni === "1" };
       api(`exercises/${id}`, { method: "PATCH", body }).then((ex) => { st.exercise = ex; S.exercises = null; render(); toast("Saved"); }).catch(fail);

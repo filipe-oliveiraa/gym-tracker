@@ -208,6 +208,16 @@
             ],
             "title": "User"
           },
+          "variants": {
+            "default": [],
+            "description": "Stations or machines, e.g. ['Big cables', 'Small cables']",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Variants",
+            "type": "array"
+          },
           "weight_mode": {
             "default": "total",
             "description": "'total' (bar + plates, machine) or 'each' (per dumbbell/side)",
@@ -272,6 +282,22 @@
               }
             ],
             "title": "Unilateral"
+          },
+          "variants": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 6,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stations or machines; [] removes them",
+            "title": "Variants"
           },
           "weight_mode": {
             "anyOf": [
@@ -374,12 +400,24 @@
             "title": "Name",
             "type": "string"
           },
+          "note": {
+            "default": "",
+            "description": "Note for next time (machine settings and the like)",
+            "title": "Note",
+            "type": "string"
+          },
           "sets": {
             "items": {
               "$ref": "#/components/schemas/ExportSet"
             },
             "title": "Sets",
             "type": "array"
+          },
+          "variant": {
+            "default": "",
+            "description": "Station it was done on, if the exercise has stations",
+            "title": "Variant",
+            "type": "string"
           }
         },
         "required": [
@@ -411,6 +449,13 @@
             "title": "Unilateral",
             "type": "boolean"
           },
+          "variants": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Variants",
+            "type": "array"
+          },
           "weight_mode": {
             "title": "Weight Mode",
             "type": "string"
@@ -422,7 +467,8 @@
           "muscle",
           "equipment",
           "weight_mode",
-          "unilateral"
+          "unilateral",
+          "variants"
         ],
         "title": "ExportExerciseInfo",
         "type": "object"
@@ -1216,6 +1262,13 @@
             "title": "Name",
             "type": "string"
           },
+          "note": {
+            "default": "",
+            "description": "Note shown next time (machine settings and the like)",
+            "maxLength": 200,
+            "title": "Note",
+            "type": "string"
+          },
           "sets": {
             "items": {
               "$ref": "#/components/schemas/ExportSet"
@@ -1229,6 +1282,21 @@
             "description": "Used only if the exercise has to be created",
             "title": "Unilateral",
             "type": "boolean"
+          },
+          "variant": {
+            "default": "",
+            "description": "Station this was done on (added to the exercise's stations if new)",
+            "title": "Variant",
+            "type": "string"
+          },
+          "variants": {
+            "default": [],
+            "description": "Stations; added to the exercise if missing",
+            "items": {
+              "type": "string"
+            },
+            "title": "Variants",
+            "type": "array"
           },
           "weight_mode": {
             "default": "total",
@@ -1754,6 +1822,19 @@
             ],
             "description": "true: do this exercise in rounds with the next one; false: leave",
             "title": "Superset Next"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Switch station; sets not ticked yet take that station's last values",
+            "title": "Variant"
           }
         },
         "title": "WorkoutExercisePatch",
@@ -1821,7 +1902,7 @@
   "info": {
     "description": "Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
     "title": "Gym Tracker API",
-    "version": "1.7.0"
+    "version": "1.8.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3698,7 +3779,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Note or superset for an exercise",
+        "summary": "Note, superset or station for an exercise",
         "tags": [
           "Workouts"
         ]

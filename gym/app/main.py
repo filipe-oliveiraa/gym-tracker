@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "1.7.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "1.8.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 TAGS = [
     {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
     {"name": "Exercises", "description": "Shared exercise catalogue and per-person statistics."},
@@ -249,6 +249,7 @@ class ExerciseIn(BaseModel):
     equipment: str = "Other"
     weight_mode: WeightMode = Field("total", description="'total' (bar + plates, machine) or 'each' (per dumbbell/side)")
     unilateral: bool = Field(False, description="One side at a time: sets record left and right reps")
+    variants: list[str] = Field([], max_length=6, description="Stations or machines, e.g. ['Big cables', 'Small cables']")
     user: str | None = None
 
 
@@ -258,6 +259,23 @@ class ExercisePatch(BaseModel):
     equipment: str | None = None
     weight_mode: WeightMode | None = None
     unilateral: bool | None = None
+    variants: list[str] | None = Field(None, max_length=6, description="Stations or machines; [] removes them")
+
+
+def clean_variants(vs):
+    out = []
+    for v in vs:
+        v = v.replace("|", "/").strip()[:30]
+        if v and v.lower() not in (o.lower() for o in out):
+            out.append(v)
+    return "|".join(out)
+
+
+def exo(row):
+    """Exercise row for the API: variants as a list."""
+    if row is not None:
+        row["variants"] = [v for v in (row.get("variants") or "").split("|") if v]
+    return row
 
 
 @app.get("/api/exercises", tags=["Exercises"])
@@ -265,7 +283,7 @@ def list_exercises(user: str | None = None):
     rows = q("""SELECT e.*, (SELECT MAX(w.started_at) FROM sets s JOIN workouts w ON w.id = s.workout_id
                              WHERE s.exercise_id = e.id AND s.done = 1 AND w.user = ?) AS last_used
                 FROM exercises e ORDER BY e.name COLLATE NOCASE""", (user,))
-    return rows
+    return [exo(r) for r in rows]
 
 
 @app.post("/api/exercises", tags=["Exercises"])
@@ -273,10 +291,12 @@ def create_exercise(body: ExerciseIn):
     name = body.name.strip()
     found = q1("SELECT * FROM exercises WHERE name = ? COLLATE NOCASE", (name,))
     if found:
-        return found
-    eid = ex("INSERT INTO exercises(name, muscle, equipment, weight_mode, unilateral, created_by) VALUES (?,?,?,?,?,?)",
-             (name, body.muscle, body.equipment, body.weight_mode, int(body.unilateral), body.user))
-    return q1("SELECT * FROM exercises WHERE id = ?", (eid,))
+        return exo(found)
+    eid = ex("""INSERT INTO exercises(name, muscle, equipment, weight_mode, unilateral, variants, created_by)
+                VALUES (?,?,?,?,?,?,?)""",
+             (name, body.muscle, body.equipment, body.weight_mode, int(body.unilateral), clean_variants(body.variants),
+              body.user))
+    return exo(q1("SELECT * FROM exercises WHERE id = ?", (eid,)))
 
 
 @app.patch("/api/exercises/{exercise_id}", tags=["Exercises"], summary="Edit an exercise")
@@ -293,9 +313,11 @@ def patch_exercise(exercise_id: int, body: ExercisePatch):
             raise HTTPException(409, "Another exercise already has that name")
     if "unilateral" in fields:
         fields["unilateral"] = int(fields["unilateral"])
+    if "variants" in fields:
+        fields["variants"] = clean_variants(fields["variants"])
     for k, v in fields.items():
         ex(f"UPDATE exercises SET {k} = ? WHERE id = ?", (v, exercise_id))
-    return q1("SELECT * FROM exercises WHERE id = ?", (exercise_id,))
+    return exo(q1("SELECT * FROM exercises WHERE id = ?", (exercise_id,)))
 
 
 def done_sets(user, exercise_id, exclude_workout=None):
@@ -307,7 +329,7 @@ def done_sets(user, exercise_id, exclude_workout=None):
 @app.get("/api/exercises/{exercise_id}/stats", tags=["Exercises"])
 def exercise_stats(exercise_id: int, user: str):
     check_user(user)
-    exercise = q1("SELECT * FROM exercises WHERE id = ?", (exercise_id,))
+    exercise = exo(q1("SELECT * FROM exercises WHERE id = ?", (exercise_id,)))
     if not exercise:
         raise HTTPException(404)
     sessions, prs = {}, {"weight": None, "e1rm": None, "volume": None, "reps": None}
@@ -447,11 +469,13 @@ class SetPatch(BaseModel):
     done: bool | None = None
 
 
-def last_session(user, exercise_id, workout_id):
-    """Sets of the most recent other workout with this exercise, used to prefill and show 'previous'."""
+def last_session(user, exercise_id, workout_id, variant=None):
+    """Sets of the most recent other workout with this exercise, used to prefill and show 'previous'.
+    With a variant (station), only sessions done on that station count: weights differ between machines."""
     last = q1("""SELECT w.id FROM workouts w JOIN sets s ON s.workout_id = w.id
-                 WHERE w.user = ? AND s.exercise_id = ? AND s.done = 1 AND w.id != ?
-                 ORDER BY w.started_at DESC, w.id DESC LIMIT 1""", (user, exercise_id, workout_id))
+                 JOIN workout_exercises we ON we.workout_id = w.id AND we.exercise_id = s.exercise_id
+                 WHERE w.user = ? AND s.exercise_id = ? AND s.done = 1 AND w.id != ? AND (? IS NULL OR we.variant = ?)
+                 ORDER BY w.started_at DESC, w.id DESC LIMIT 1""", (user, exercise_id, workout_id, variant, variant))
     if not last:
         return []
     return q("""SELECT weight, reps, reps_r, kind, target_rir, rir FROM sets WHERE workout_id = ? AND exercise_id = ? AND done = 1
@@ -466,12 +490,24 @@ def last_note(user, exercise_id, workout_id):
     return r["note"] if r else ""
 
 
+def default_variant(user, exercise_id, wid):
+    """The station used last time, else the first one; '' when the exercise has no stations."""
+    vs = exo(q1("SELECT variants FROM exercises WHERE id = ?", (exercise_id,)))["variants"]
+    if not vs:
+        return ""
+    r = q1("""SELECT we.variant FROM workout_exercises we JOIN workouts w ON w.id = we.workout_id
+              WHERE w.user = ? AND we.exercise_id = ? AND w.id != ? AND we.variant != ''
+              ORDER BY w.started_at DESC, w.id DESC LIMIT 1""", (user, exercise_id, wid))
+    return r["variant"] if r and r["variant"] in vs else vs[0]
+
+
 def add_exercise_to(workout, exercise_id, n_sets=1, reps=None, rest_s=120, rir_plan=""):
     wid = workout["id"]
     pos = q1("SELECT COALESCE(MAX(position) + 1, 0) AS p FROM workout_exercises WHERE workout_id = ?", (wid,))["p"]
-    ex("INSERT OR IGNORE INTO workout_exercises(workout_id, exercise_id, position, rest_s) VALUES (?,?,?,?)",
-       (wid, exercise_id, pos, rest_s))
-    prev = last_session(workout["user"], exercise_id, wid)
+    variant = default_variant(workout["user"], exercise_id, wid)
+    ex("INSERT OR IGNORE INTO workout_exercises(workout_id, exercise_id, position, rest_s, variant) VALUES (?,?,?,?,?)",
+       (wid, exercise_id, pos, rest_s, variant))
+    prev = last_session(workout["user"], exercise_id, wid, variant or None)
     start = q1("SELECT COUNT(*) AS c FROM sets WHERE workout_id = ? AND exercise_id = ?", (wid, exercise_id))["c"]
     uni = q1("SELECT unilateral FROM exercises WHERE id = ?", (exercise_id,))["unilateral"]
     for i in range(n_sets):
@@ -490,13 +526,14 @@ def workout_full(wid):
     if not w:
         raise HTTPException(404)
     w["exercises"] = []
-    for we in q("""SELECT we.exercise_id, we.rest_s, we.note, we.superset, e.name, e.muscle, e.equipment, e.weight_mode,
-                          e.unilateral
+    for we in q("""SELECT we.exercise_id, we.rest_s, we.note, we.superset, we.variant, e.variants, e.name, e.muscle,
+                          e.equipment, e.weight_mode, e.unilateral
                    FROM workout_exercises we
                    JOIN exercises e ON e.id = we.exercise_id WHERE workout_id = ? ORDER BY we.position""", (wid,)):
         we["sets"] = q("""SELECT id, position, weight, reps, reps_r, done, kind, target_rir, rir FROM sets
                           WHERE workout_id = ? AND exercise_id = ? ORDER BY position""", (wid, we["exercise_id"]))
-        we["previous"] = last_session(w["user"], we["exercise_id"], wid)
+        exo(we)
+        we["previous"] = last_session(w["user"], we["exercise_id"], wid, we["variant"] or None)
         we["last_note"] = last_note(w["user"], we["exercise_id"], wid)
         best = q1("""SELECT MAX(s.weight) AS m FROM sets s JOIN workouts x ON x.id = s.workout_id
                      WHERE x.user = ? AND s.exercise_id = ? AND s.done = 1 AND s.kind = 'normal' AND x.id != ?""",
@@ -588,7 +625,8 @@ def add_exercise(wid: int, body: AddExercise):
     if not q1("SELECT id FROM exercises WHERE id = ?", (body.exercise_id,)):
         raise HTTPException(404, "Unknown exercise")
     with _lock:
-        prev = last_session(w["user"], body.exercise_id, wid)
+        v = default_variant(w["user"], body.exercise_id, wid)
+        prev = last_session(w["user"], body.exercise_id, wid, v or None)
         add_exercise_to(w, body.exercise_id, max(len(prev), 1))
     return workout_full(wid)
 
@@ -596,15 +634,35 @@ def add_exercise(wid: int, body: AddExercise):
 class WorkoutExercisePatch(BaseModel):
     note: str | None = Field(None, max_length=200, description="Shown next time next to 'Last time'")
     superset_next: bool | None = Field(None, description="true: do this exercise in rounds with the next one; false: leave")
+    variant: str | None = Field(None, max_length=30,
+                                description="Switch station; sets not ticked yet take that station's last values")
 
 
-@app.patch("/api/workouts/{wid}/exercises/{exercise_id}", tags=["Workouts"], summary="Note or superset for an exercise")
+def switch_variant(wid, exercise_id, variant):
+    vs = exo(q1("SELECT variants FROM exercises WHERE id = ?", (exercise_id,)))["variants"]
+    if variant not in vs:
+        raise HTTPException(422, f"Unknown station; this exercise has: {', '.join(vs) or 'none'}")
+    w = q1("SELECT user FROM workouts WHERE id = ?", (wid,))
+    ex("UPDATE workout_exercises SET variant = ? WHERE workout_id = ? AND exercise_id = ?", (variant, wid, exercise_id))
+    prev = last_session(w["user"], exercise_id, wid, variant)
+    if not prev:
+        return
+    for s in q("SELECT id, position FROM sets WHERE workout_id = ? AND exercise_id = ? AND done = 0 ORDER BY position",
+               (wid, exercise_id)):
+        p = prev[min(s["position"], len(prev) - 1)]
+        ex("UPDATE sets SET weight = ?, reps = ?, reps_r = COALESCE(?, reps_r) WHERE id = ?",
+           (p["weight"], p["reps"], p["reps_r"], s["id"]))
+
+
+@app.patch("/api/workouts/{wid}/exercises/{exercise_id}", tags=["Workouts"], summary="Note, superset or station for an exercise")
 def patch_workout_exercise(wid: int, exercise_id: int, body: WorkoutExercisePatch):
     rows = q("SELECT exercise_id, position, superset FROM workout_exercises WHERE workout_id = ? ORDER BY position", (wid,))
     me = next((r for r in rows if r["exercise_id"] == exercise_id), None)
     if not me:
         raise HTTPException(404, "Exercise not in workout")
     with _lock:
+        if body.variant is not None:
+            switch_variant(wid, exercise_id, body.variant)
         if body.note is not None:
             ex("UPDATE workout_exercises SET note = ? WHERE workout_id = ? AND exercise_id = ?",
                (body.note.strip(), wid, exercise_id))
@@ -795,6 +853,8 @@ class ExportSet(BaseModel):
 
 class ExportExercise(BaseModel):
     name: str
+    variant: str = Field("", description="Station it was done on, if the exercise has stations")
+    note: str = Field("", description="Note for next time (machine settings and the like)")
     sets: list[ExportSet]
 
 
@@ -818,6 +878,7 @@ class ExportExerciseInfo(BaseModel):
     equipment: str
     weight_mode: str
     unilateral: bool
+    variants: list[str]
 
 
 class ExportRoutineItem(BaseModel):
@@ -890,18 +951,18 @@ def export_json(user: str | None = None, since: datetime | None = None):
     workouts = []
     for w in q(f"SELECT * FROM workouts WHERE {' AND '.join(where)} ORDER BY started_at", args):
         exs = []
-        for we in q("""SELECT we.exercise_id, e.name FROM workout_exercises we JOIN exercises e ON e.id = we.exercise_id
-                       WHERE workout_id = ? ORDER BY we.position""", (w["id"],)):
+        for we in q("""SELECT we.exercise_id, we.variant, we.note, e.name FROM workout_exercises we
+                       JOIN exercises e ON e.id = we.exercise_id WHERE workout_id = ? ORDER BY we.position""", (w["id"],)):
             sets = q("""SELECT weight, reps, reps_r, kind, rir FROM sets WHERE workout_id = ? AND exercise_id = ? AND done = 1
                         ORDER BY position""", (w["id"], we["exercise_id"]))
             if sets:
-                exs.append({"name": we["name"], "sets": sets})
+                exs.append({"name": we["name"], "variant": we["variant"], "note": we["note"], "sets": sets})
         workouts.append({**w, "exercises": exs})
     routines = [{"user": r["user"], "name": r["name"], "items": r["items"]}
                 for u in who for r in list_routines(u)]
     return {"api_version": API_VERSION, "exported_at": now(), "users": who,
-            "exercises": q("""SELECT id, name, muscle, equipment, weight_mode, unilateral FROM exercises
-                              ORDER BY name COLLATE NOCASE"""),
+            "exercises": [exo(e) for e in q("""SELECT id, name, muscle, equipment, weight_mode, unilateral, variants
+                                               FROM exercises ORDER BY name COLLATE NOCASE""")],
             "routines": routines, "workouts": workouts, **nutrition_export(who, since)}
 
 
@@ -926,6 +987,9 @@ class ImportExercise(BaseModel):
     equipment: str = Field("Other", description="Used only if the exercise has to be created")
     weight_mode: WeightMode = Field("total", description="Used only if the exercise has to be created")
     unilateral: bool = Field(False, description="Used only if the exercise has to be created")
+    variants: list[str] = Field([], description="Stations; added to the exercise if missing")
+    variant: str = Field("", description="Station this was done on (added to the exercise's stations if new)")
+    note: str = Field("", max_length=200, description="Note shown next time (machine settings and the like)")
     sets: list[ExportSet] = Field(min_length=1)
 
 
@@ -1035,6 +1099,14 @@ def import_workouts(body: ImportRequest):
                              VALUES (?,?,?,?,?,?)""", (e.name.strip(), e.muscle, e.equipment, e.weight_mode,
                                                        int(e.unilateral), f"import:{body.batch}"))
             ids = {r["name"].lower(): r["id"] for r in c.execute("SELECT id, name FROM exercises")}
+            for w in todo:  # stations named by the import join the exercise's list
+                for e in w.exercises:
+                    want = [*e.variants, *([e.variant] if e.variant else [])]
+                    if want:
+                        eid = ids[e.name.strip().lower()]
+                        have = c.execute("SELECT variants FROM exercises WHERE id = ?", (eid,)).fetchone()[0]
+                        c.execute("UPDATE exercises SET variants = ? WHERE id = ?",
+                                  (clean_variants([*filter(None, have.split("|")), *want]), eid))
             for w in todo:
                 start = as_utc(w.started_at)
                 end = as_utc(w.started_at + timedelta(minutes=w.duration_min))
@@ -1042,10 +1114,14 @@ def import_workouts(body: ImportRequest):
                                    VALUES (?,?,?,?,?, 'import', ?, ?)""",
                                 (w.user, w.name, start, end, w.notes, body.batch, w.key)).lastrowid
                 merged: dict[int, list] = {}
+                meta: dict[int, tuple] = {}
                 for e in w.exercises:
-                    merged.setdefault(ids[e.name.strip().lower()], []).extend(e.sets)
+                    eid = ids[e.name.strip().lower()]
+                    merged.setdefault(eid, []).extend(e.sets)
+                    meta.setdefault(eid, (e.variant.replace("|", "/").strip()[:30], e.note.strip()))
                 for pos, (eid, sets) in enumerate(merged.items()):
-                    c.execute("INSERT INTO workout_exercises(workout_id, exercise_id, position) VALUES (?,?,?)", (wid, eid, pos))
+                    c.execute("""INSERT INTO workout_exercises(workout_id, exercise_id, position, variant, note)
+                                 VALUES (?,?,?,?,?)""", (wid, eid, pos, *meta[eid]))
                     for i, st in enumerate(sets):
                         c.execute("""INSERT INTO sets(workout_id, exercise_id, position, weight, reps, reps_r, kind, rir,
                                                       done, done_at) VALUES (?,?,?,?,?,?,?,?,1,?)""",

@@ -178,6 +178,12 @@ MIGRATIONS: list[tuple[int, str]] = [
     """),
     # Search aliases for foods (generic foods carry English and accent-free names)
     (8, "ALTER TABLE foods ADD COLUMN aliases TEXT NOT NULL DEFAULT ''"),
+    # Machines: one exercise done on different stations (e.g. big vs small cable tower) keeps separate
+    # "last time" values per station. exercises.variants is a '|' separated list; '' = no stations.
+    (9, """
+        ALTER TABLE exercises ADD COLUMN variants TEXT NOT NULL DEFAULT '';
+        ALTER TABLE workout_exercises ADD COLUMN variant TEXT NOT NULL DEFAULT ''
+    """),
 ]
 
 

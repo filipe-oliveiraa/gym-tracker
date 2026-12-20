@@ -21,6 +21,8 @@ What the app does today, from the user's side. Keep this in sync with every rele
 - **Exercise menu** (⋯): superset with the next exercise or unlink, remove the last set, history and records, remove from the workout.
 - **Warm-up sets**: tap a set's number to mark it W (yellow); tap again to undo. Warm-ups never count for records or volume, and they come back as warm-ups next time.
 - **Supersets**: "Superset with ..." in the exercise menu links an exercise to the one below (a blue rail and "Superset" label). The next-set ring then goes round by round (set 1 of each, then set 2 of each); there is no rest between exercises of a round ("Now Triceps Pushdown"), the rest starts after the round. "Unlink superset" undoes it.
+- **Machines** (exercise page > Machines): name the stations you do an exercise on, for example "Big cables" and "Small cables". In the workout a switch under the exercise name picks one; each machine keeps its own "Last time" values, and switching refills the sets you have not ticked yet. A new workout starts on the machine you used last.
+- **Plates** on barbell exercises logged per side: the calculator takes the plates on each side and shows the total with the bar.
 - **Note per exercise** (under the sets): seat height, grip, how it felt. Next time it shows as "Last note" and in the placeholder.
 - **Typo warning**: a weight more than 1.5× (and 10 kg above) your best for that exercise shows "82 kg is 3× your best (27.5). Typo?" without stopping you.
 - Rest over while the phone is locked or you are in another app: a Home Assistant notification ("Rest over. Next: Bench Press, set 2, 82.5 × 8"), time-sensitive so it breaks through Focus. Coming back to the app cancels it.

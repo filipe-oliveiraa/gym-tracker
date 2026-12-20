@@ -9,7 +9,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | Format | JSON in and out, except `/api/export.csv` |
 | Times | ISO 8601. Stored and returned in UTC. Input without a timezone is read as the Pi's local time (Europe/Lisbon) |
 | Units | kg, as the exercise's `weight_mode` says (`total`, or `each` = per dumbbell/side). `weight: 0` means bodyweight. Unilateral exercises (`unilateral: 1`) use `reps` for the left side and `reps_r` for the right |
-| Versioning | `info.version` in the schema (now 1.7.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
+| Versioning | `info.version` in the schema (now 1.8.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
 | Rate limits, pagination | None, except `limit`/`offset` on `GET /api/workouts` |
 
 ## Errors
@@ -93,7 +93,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 
 ## Importing
 Rules:
-- Each workout needs `user`, a stable `key` from the source, `started_at` and at least one exercise with sets (`reps` at least 1). Optional: `duration_min` (default 60), `name`, `notes`, per set `reps_r` (right side, unilateral), and per exercise `muscle`/`equipment`/`weight_mode`/`unilateral` used only when it has to be created.
+- Each workout needs `user`, a stable `key` from the source, `started_at` and at least one exercise with sets (`reps` at least 1). Optional: `duration_min` (default 60), `name`, `notes`, per set `reps_r` (right side, unilateral), and per exercise `muscle`/`equipment`/`weight_mode`/`unilateral` used only when it has to be created, `variant` (machine it was done on) plus `variants` (added to the exercise's machines if missing) and `note` (shown next time).
 - `(user, key)` already in the database is skipped and listed in `skipped_existing_keys`, never overwritten. Re-running an import is safe.
 - Exercise names match the catalogue case-insensitively. Unknown ones are created and listed in `new_exercises`; use catalogue names (`GET /api/exercises`) where possible so history lines up.
 - The same exercise twice in one workout is merged in order.

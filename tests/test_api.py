@@ -202,7 +202,7 @@ def test_export_json(client):
     assert {w["source"] for w in f["workouts"]} == {"import", "app"} and len(f["workouts"]) == 2
     app_w = next(w for w in f["workouts"] if w["source"] == "app")
     sets = [{"weight": 80, "reps": r, "reps_r": None, "kind": "normal", "rir": None} for r in (5, 4)]
-    assert app_w["exercises"] == [{"name": "Bench Press", "sets": sets}]
+    assert app_w["exercises"] == [{"name": "Bench Press", "variant": "", "note": "", "sets": sets}]
     assert client.get("/api/export.json", params={"user": "Mallory"}).status_code == 400
 
 
@@ -584,3 +584,38 @@ def test_food_search_relevance(client, off):
     assert names("banana", "Sofia")[0] == "Banana"
     generic = next(f for f in client.get("/api/foods", params={"q": "banana"}).json() if f["name"] == "Banana")
     assert generic["source"] == "generic" and generic["kcal"] == 89 and generic["serving_g"] == 120
+
+
+
+def test_stations_keep_separate_last_values(client):
+    imp = {"batch": "st", "dry_run": False, "workouts": [
+        {"user": "Filipe", "key": "a", "started_at": "2026-12-01T19:00:00", "name": "Push", "exercises": [
+            {"name": "Rope Pushdown", "variant": "Big cables", "variants": ["Big cables", "Small cables"],
+             "note": "Pin 3", "sets": [{"weight": 32, "reps": 12, "rir": 2}, {"weight": 32, "reps": 8, "rir": 0},
+                                       {"weight": 23, "reps": 5, "rir": 0, "kind": "drop"}]}]},
+        {"user": "Filipe", "key": "b", "started_at": "2026-11-28T19:00:00", "name": "Push", "exercises": [
+            {"name": "Rope Pushdown", "variant": "Small cables", "sets": [{"weight": 15.9, "reps": 11}]}]}]}
+    r = client.post("/api/import", json=imp).json()
+    assert r["new_exercises"] == ["Rope Pushdown"]
+    exs = {e["name"]: e for e in client.get("/api/exercises").json()}
+    rope = exs["Rope Pushdown"]
+    assert rope["variants"] == ["Big cables", "Small cables"]
+    rid = client.post("/api/routines", json={"user": "Filipe", "name": "Push", "items": [
+        {"exercise_id": rope["id"], "sets": 3, "rir_plan": "2,0,0"}]}).json()["id"]
+    w = client.post("/api/workouts", json={"user": "Filipe", "routine_id": rid}).json()
+    e = w["exercises"][0]
+    assert e["variant"] == "Big cables" and e["variants"] == ["Big cables", "Small cables"]   # last used
+    assert [s["weight"] for s in e["sets"]] == [32, 32, 23] and e["sets"][2]["kind"] == "drop"
+    assert e["last_note"] == "Pin 3"
+    # Big tower is busy: switch, untouched sets take the small tower's last values, ticked ones stay
+    client.patch(f"/api/sets/{e['sets'][0]['id']}", json={"done": True})
+    w = client.patch(f"/api/workouts/{w['id']}/exercises/{rope['id']}", json={"variant": "Small cables"}).json()
+    e = w["exercises"][0]
+    assert e["variant"] == "Small cables" and [s["weight"] for s in e["sets"]] == [32, 15.9, 15.9]
+    assert [p["weight"] for p in e["previous"]] == [15.9]
+    assert client.patch(f"/api/workouts/{w['id']}/exercises/{rope['id']}", json={"variant": "Nope"}).status_code == 422
+    # edit the list
+    assert client.patch(f"/api/exercises/{rope['id']}", json={"variants": [" Big | tower ", "big | TOWER", ""]}).json()[
+        "variants"] == ["Big / tower"]
+    exported = client.get("/api/export.json?user=Filipe").json()
+    assert any(x["variant"] == "Big cables" and x["note"] == "Pin 3" for wk in exported["workouts"] for x in wk["exercises"])
