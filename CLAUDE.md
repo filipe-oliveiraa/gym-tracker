@@ -4,7 +4,7 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 
 ## 1. Assume this
 - **Owner**: Filipe, Cloud/DevOps engineer. Chat in European Portuguese, direct and honest, technical depth welcome. No em dashes anywhere (docs, UI, commits).
-- **Users**: Filipe and Sofia on iPhones, in the gym (Wi-Fi), one hand, between sets. Speed and big targets beat features. UI text in English, sentence case, plain verbs.
+- **Users**: Filipe and Sofia on iPhones, in the gym (Wi-Fi), one hand, between sets; and logging food at home or at work (the Food tab). Speed and big targets beat features. UI text in English, sentence case, plain verbs.
 - **Data is real**: the SQLite file on the Pi holds their training history. It is not in git and there is no staging copy.
 - **You probably run in a Claude cloud session**: you can push to this repo and read Actions runs/logs through the GitHub API proxy (`curl https://api.github.com/repos/filipe-oliveiraa/gym-tracker/...`, logs at `/actions/jobs/<id>/logs`). You cannot install or update the add-on on the Pi, change package visibility or read secrets.
 - The Home Assistant side (ports, Tailscale, backups, the rest of the house) lives in the `filipe-oliveiraa/ha-config` repo; its `docs/architecture.md` has a "Gym Tracker" section. Update it when install, port or data location changes.
@@ -28,6 +28,7 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 ## 3. Rules
 - Bulk writes (import, undo, anything new of that kind): dry run by default, snapshot before writing, marked with a source/batch, undoable. To touch real data use the HA ops `gym()` helper (`docs/api.md`), dry run first and show Filipe the summary before writing.
 - The per-set loop (see the set, tick, rest, next set) must stay one tap with pre-filled values. Never add a dialog, confirmation or extra field to it; `tests/e2e.py` covers it.
+- Open Food Facts: call it only on an explicit user action (scan, "Search online"), never on keystrokes or in loops (10 searches/minute per IP). Tests use the `off` fixture that replaces `off_get_json`; never hit the network in tests.
 - Every set write must be safe to repeat (the outbox re-sends PATCHes): keep set updates idempotent.
 - Touch targets at least 44 px; inputs use `inputmode` for numeric keypads; accept "," as decimal separator.
 - Colours only from the tokens in `style.css` (plate colours: blue act, green done, yellow record, red destructive).

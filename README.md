@@ -1,6 +1,6 @@
 # Gym Tracker
 
-A fast gym log for two people, self-hosted on the home Raspberry Pi as a Home Assistant add-on. Open it on the iPhone like an app, log sets in one tap, see records and progress. No cloud, no accounts: the data lives on the Pi and goes into the Home Assistant backups.
+A fast gym and food log for two people, self-hosted on the home Raspberry Pi as a Home Assistant add-on. Open it on the iPhone like an app, log sets in one tap, see records and progress. No cloud, no accounts: the data lives on the Pi and goes into the Home Assistant backups.
 
 ![Home, a workout in progress, exercise progress, history](docs/img/screens.png)
 
@@ -9,6 +9,7 @@ A fast gym log for two people, self-hosted on the home Raspberry Pi as a Home As
 - **See progress.** Records (heaviest, estimated 1RM, most reps) are flagged when they happen. Each exercise has a progress chart.
 - **Train with a plan.** Save routines (Push, Pull, Legs) and start them pre-filled.
 - **Gym-proof.** Plate calculator, screen stays on, a dropped connection loses nothing.
+- **Track food.** Scan barcodes (Open Food Facts) or search, log meals against kcal and macro goals, repeat yesterday in one tap.
 - **Two people.** Filipe and Sofia each have their own workouts, routines and records.
 - **Open data.** CSV and JSON export, bulk import with dry run and undo, OpenAPI with Swagger UI at `/api/docs`.
 

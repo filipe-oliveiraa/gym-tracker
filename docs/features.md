@@ -47,5 +47,17 @@ Change both settings on the exercise page ("How it is logged"); they apply to pa
 - "Download my data (CSV)" on Home: every completed set of the current person.
 - Bulk export and import through the API (`docs/api.md`), used to bring in old history and for analysis by Claude. Imported workouts are marked "Imported" in History and on the workout page, and every import can be undone as a batch.
 
+## Food
+A "Food" tab per person, like MyFitnessPal but on the Pi.
+- The day: calories against the goal ("1879 left"), protein, carbs and fat bars, and the four meals (breakfast, lunch, snacks, dinner) with what you logged. Arrows move between days.
+- **Scan or add food** picks the meal from the time of day. Each meal also has its own "Add".
+- Finding a food: your foods first (most used, with the last amount you ate), search as you type, "Search online" (Open Food Facts, Portugal first), **Scan** a barcode, or "Create food" from the label (per 100 g or ml, optional sugar, fiber, salt and usual portion).
+- Barcode: on the secure address the camera scans live; on the plain address you take a photo of the barcode and the app reads it. Typing the number also works. Unknown barcodes open "New food" with the barcode filled in, so the next scan finds it.
+- Amount: pre-filled with what you ate last time, else the portion on the label, else 100 g; one tap chips for those; live kcal and macros before adding.
+- "Repeat yesterday" on an empty meal copies yesterday's version of that meal.
+- Tap a logged food to change the amount or the meal, or remove it.
+- Daily goals for kcal, protein, carbs and fat ("Set daily goals"), per person.
+- Every product looked up or found online is saved on the Pi, so the foods you eat work offline and instantly afterwards.
+
 ## API docs
 - "API docs" link at the bottom of Home opens Swagger UI (`/api/docs`): every endpoint, its fields and examples, and "Try it out". Served from the Pi, no internet needed.

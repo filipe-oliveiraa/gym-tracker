@@ -26,13 +26,14 @@ GitHub: filipe-oliveiraa/gym-tracker ── CI ──▶ ghcr.io/filipe-oliveira
 | `gym/app/db.py` | Schema, seed exercises, versioned migrations (`PRAGMA user_version`) |
 | `gym/app/backup.py` | Pre-backup checkpoint and snapshot |
 | `gym/app/static/` | The whole frontend: one HTML, one CSS, one JS file, icons, manifest |
+| `gym/app/static/vendor/zxing/` | ZXing 0.21 (npm `@zxing/library`, MIT) for barcodes, loaded only when scanning |
 | `gym/app/static/vendor/swagger-ui/` | Swagger UI 5 (vendored from npm `swagger-ui-dist`, Apache-2.0) for `/api/docs` |
 | `tests/test_api.py` | API tests (pytest, TestClient, temp data dir) |
 | `docs/openapi.json`, `tools/gen_openapi.py` | Committed API contract and its generator (a test checks they match) |
 | `tests/e2e.py` | Headless phone browser runs a full workout, including going offline |
 
 ## Data model
-`exercises` (shared) · `routines` + `routine_items` (per user) · `workouts` (per user; `ended_at` null = open) · `workout_exercises` (order and rest per workout) · `sets` (weight, reps, done). Exercises carry `weight_mode` (`total`/`each`) and `unilateral`; sets carry `reps_r` (right side) since migration 4. Volume = weight × reps, ×2 for `each`, left + right reps for unilateral (`set_volume` in Python, `VOLUME_SQL` in SQL: keep them equal). Workouts carry `source` (`app` or `import`), `import_batch` and `import_key` (unique per user) since migration 3.
+`exercises` (shared) · `routines` + `routine_items` (per user) · `workouts` (per user; `ended_at` null = open) · `workout_exercises` (order and rest per workout) · `sets` (weight, reps, done). Exercises carry `weight_mode` (`total`/`each`) and `unilateral`; sets carry `reps_r` (right side) since migration 4. Volume = weight × reps, ×2 for `each`, left + right reps for unilateral (`set_volume` in Python, `VOLUME_SQL` in SQL: keep them equal). Nutrition (migration 5): `foods` (per 100 g/ml; `source` `off` for Open Food Facts cache or `custom`; unique `barcode`), `food_logs` (user, local `day`, `meal`, `food_id`, `grams`), `nutrition_goals` (per user). Workouts carry `source` (`app` or `import`), `import_batch` and `import_key` (unique per user) since migration 3.
 Users are plain names from the add-on options, stored as text on rows. Renaming a person in the options would orphan their rows: don't.
 
 ## Runtime facts
@@ -44,6 +45,9 @@ Users are plain names from the add-on options, stored as text on rows. Renaming 
 - HTTPS (optional, needs a Tailscale auth key in the add-on options): `run.sh` starts `tailscaled` in userspace mode (no TUN, no extra privileges, state in `/data/tailscale`), logs in as node `gym` with `tag:gym`, and `tailscale serve` proxies `https://gym.<tailnet>.ts.net` (443, Tailscale certificate) to the app. No Funnel. The tailnet policy limits `tag:gym` to members on 443. `/api/config` returns `https_url` and Home links to it when opened over HTTP. Without a key the add-on behaves as before.
 - Network: no auth on port 8099 (tailnet and home LAN). Ingress is protected by HA login.
 - No service worker: it needs HTTPS and the app is served over plain HTTP on the tailnet. Offline tolerance comes from the outbox in `app.js` instead.
+
+## Outbound internet
+The only calls leaving the Pi go to Open Food Facts (`world.openfoodfacts.org` for barcodes, `pt.openfoodfacts.org` for search), with a `GymTracker/<version>` User-Agent and an 8 s timeout, and only when someone scans an unknown barcode or taps "Search online". Results are cached in `foods`; everything else works offline. URLs can be overridden with `OFF_PRODUCT_URL` / `OFF_SEARCH_URL`.
 
 ## API
 See `api.md`. `/api/openapi.json` adds a `servers` entry with the ingress prefix when called through HA ingress; `/api/docs` uses only relative URLs. Bulk writes snapshot the database first (`pre-import-*.db`, `pre-undo-*.db` in `/data`, last 10 kept).

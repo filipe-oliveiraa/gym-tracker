@@ -9,7 +9,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | Format | JSON in and out, except `/api/export.csv` |
 | Times | ISO 8601. Stored and returned in UTC. Input without a timezone is read as the Pi's local time (Europe/Lisbon) |
 | Units | kg, as the exercise's `weight_mode` says (`total`, or `each` = per dumbbell/side). `weight: 0` means bodyweight. Unilateral exercises (`unilateral: 1`) use `reps` for the left side and `reps_r` for the right |
-| Versioning | `info.version` in the schema (now 1.2.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
+| Versioning | `info.version` in the schema (now 1.3.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
 | Rate limits, pagination | None, except `limit`/`offset` on `GET /api/workouts` |
 
 ## Errors
@@ -64,6 +64,21 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 |---|---|
 | `GET /api/summary?user=` | Workouts in the last 7 days, total, last 12 weeks, records of the last 30 days |
 | `GET /api/export.csv?user=` | Every completed set as CSV (`reps_right` filled for unilateral sets) |
+
+### Nutrition
+| Method and path | Does |
+|---|---|
+| `GET /api/foods?q=&user=&online=false` | No `q`: that person's foods, most recent first, with `times`, `last_grams`. With `q`: local matches (name or brand). `online=true` also searches Open Food Facts and caches the hits (upstream limit 10 searches/minute: only on an explicit tap) |
+| `GET /api/foods/barcode/{code}?user=&refresh=false` | Local cache, then Open Food Facts. 404 unknown or without nutrition data, 502 when Open Food Facts cannot be reached and nothing is cached |
+| `POST /api/foods` | Hand-made food (per 100 g or ml): `name`, `kcal` required; `protein`, `carbs`, `fat`, `fiber`, `sugar`, `salt`, `serving_g`, `serving_label`, `unit`, `barcode` optional. 409 if the barcode exists |
+| `PATCH /api/foods/{id}` | Edit a food (Open Food Facts refreshes never overwrite hand-made foods) |
+| `GET /api/nutrition/day?user=&day=YYYY-MM-DD` | Entries by meal with scaled nutrients, totals, goals |
+| `POST /api/nutrition/entries` `{"user", "day", "meal", "food_id", "grams"}` | Log a food; returns the day |
+| `PATCH /api/nutrition/entries/{id}` `{"grams"?, "meal"?}` / `DELETE` | Change or remove; returns the day |
+| `POST /api/nutrition/copy` `{"user", "from_day", "to_day", "meal"?}` | Repeat a meal or a whole day |
+| `GET` / `PUT /api/nutrition/goals?user=` | Daily goals: `kcal`, `protein`, `carbs`, `fat` (null = none) |
+| `GET /api/nutrition/history?user=&days=30` | Totals per logged day |
+`day` is the local date the food is logged for. `meal` is `breakfast`, `lunch`, `snack` or `dinner`.
 
 ### Data (stable, for scripts and agents)
 | Method and path | Does |

@@ -7,6 +7,8 @@
 - Edit or archive exercises (rename, change muscle, hide unused seeds).
 
 ## Later
+- Nutrition: include foods and food logs in `export.json` and the bulk import; weekly averages; INSA food composition table as generic foods (check reuse terms); recipes made of several foods.
+- Live barcode scanning on iOS without HTTPS is impossible; keep the photo path.
 - In-app restore from `gym-snapshot.db` (today it needs host access).
 - HTTPS via Tailscale Serve, then a service worker for full offline use and faster cold start.
 - Body weight log and chart.
@@ -15,6 +17,8 @@
 - Reorder exercises inside a workout.
 
 ## Done
+- Food tracking: Open Food Facts barcodes and search, hand-made foods, meals, goals, repeat yesterday.
+- HTTPS through the add-on's own Tailscale node.
 - Per dumbbell/side weights and unilateral exercises with left/right reps.
 - 0.4.0: Swagger UI.
 - CI: automatic versioning, tags and GitHub releases from Conventional Commits.
