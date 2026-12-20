@@ -162,6 +162,13 @@ MIGRATIONS: list[tuple[int, str]] = [
             kcal REAL, protein REAL, carbs REAL, fat REAL
         )
     """),
+    # Warm-up sets (kept out of records and volume), a note per exercise in a workout, supersets
+    # (exercises with the same superset value are done in rounds).
+    (6, """
+        ALTER TABLE sets ADD COLUMN kind TEXT NOT NULL DEFAULT 'normal';
+        ALTER TABLE workout_exercises ADD COLUMN note TEXT NOT NULL DEFAULT '';
+        ALTER TABLE workout_exercises ADD COLUMN superset INTEGER
+    """),
 ]
 
 

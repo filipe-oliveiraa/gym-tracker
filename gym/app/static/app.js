@@ -47,7 +47,7 @@ const mins = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 6000
 const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`);
 const load = (w) => (w > 0 ? num(w) : "BW");
 const repsText = (s) => (s.reps_r != null ? `${s.reps}/${s.reps_r}` : `${s.reps}`);
-const setsText = (sets) => sets.map((s) => `${load(s.weight)}×${repsText(s)}`).join("   ");
+const setsText = (sets) => sets.map((s) => `${s.kind === "warmup" ? "W " : ""}${load(s.weight)}×${repsText(s)}`).join("   ");
 const effReps = (s) => (s.reps_r != null ? Math.min(s.reps, s.reps_r) : s.reps);
 // How the weight is read, shown under the exercise name
 const loadHint = (e) => [e.weight_mode === "each" ? (e.equipment === "Dumbbell" ? "kg per dumbbell" : "kg per side") : "",
@@ -382,25 +382,33 @@ async function viewWorkout(id) {
           <div class="small muted">${fmtDate(w.started_at)}, ${live ? `<span id="clock"></span>` : dur(mins(w.started_at, w.ended_at))}${w.source === "import" ? `, imported (${esc(w.import_batch)})` : ""}</div></div>
         ${live ? `<button class="btn btn-ok" data-finish>Finish</button>` : `<a class="btn" href="#/history">Close</a>`}
       </div>
-      ${w.exercises.map((e) => `
-        <section class="ex" data-ex="${e.exercise_id}">
+      ${w.exercises.map((e, ei) => {
+        const nextEx = w.exercises[ei + 1];
+        const paired = e.superset && nextEx && nextEx.superset === e.superset;
+        let n = 0;
+        return `
+        <section class="ex${e.superset ? " ss" : ""}${paired ? " ss-joined" : ""}" data-ex="${e.exercise_id}">
+          ${e.superset && (ei === 0 || w.exercises[ei - 1].superset !== e.superset) ? `<div class="ss-label">Superset, one set of each, then rest</div>` : ""}
           <div class="spread"><a class="ex-name" href="#/exercise/${e.exercise_id}">${esc(e.name)}</a>
             <div class="row">${e.equipment === "Barbell" ? `<button class="btn btn-sm" data-plates="${e.exercise_id}">Plates</button>` : ""}
             <button class="icon-btn" data-rmex="${e.exercise_id}" aria-label="Remove ${esc(e.name)}">✕</button></div></div>
           ${loadHint(e) ? `<div class="ex-last">${loadHint(e)}</div>` : ""}
           <div class="ex-last">${e.previous.length ? `Last time ${setsText(e.previous)}` : "First time logging this one"}</div>
+          ${e.last_note && !e.note ? `<div class="ex-last">Last note: ${esc(e.last_note)}</div>` : ""}
           <table class="sets${e.unilateral ? " uni" : ""}"><thead><tr><th>Set</th><th>Last</th><th>kg</th>${e.unilateral ? "<th>Left</th><th>Right</th>" : "<th>Reps</th>"}<th><span class="sr">Done</span></th></tr></thead><tbody>
-          ${e.sets.map((s, i) => `<tr class="${s.done ? "done" : ""}" data-set="${s.id}">
-            <td class="n">${i + 1}</td>
+          ${e.sets.map((s, i) => { const label = s.kind === "warmup" ? "W" : String(++n); return `<tr class="${s.done ? "done" : ""}${s.kind === "warmup" ? " warm" : ""}" data-set="${s.id}">
+            <td class="n"><button class="setno" data-kind aria-label="Set ${label}: tap to mark as warm-up or working set">${label}</button></td>
             <td class="prev">${e.previous[i] ? `<button data-copy="${i}" aria-label="Use last time">${load(e.previous[i].weight)}×${repsText(e.previous[i])}</button>` : "–"}</td>
             <td class="in"><input type="text" inputmode="decimal" data-f="weight" value="${s.weight ? num(s.weight) : ""}" placeholder="0" aria-label="Weight, set ${i + 1}"></td>
             <td class="in"><input type="text" inputmode="numeric" pattern="[0-9]*" data-f="reps" value="${s.reps || ""}" placeholder="0" aria-label="${e.unilateral ? "Left reps" : "Reps"}, set ${i + 1}"></td>
             ${e.unilateral ? `<td class="in"><input type="text" inputmode="numeric" pattern="[0-9]*" data-f="reps_r" value="${s.reps_r || ""}" placeholder="0" aria-label="Right reps, set ${i + 1}"></td>` : ""}
-            <td><button class="plate" data-done aria-label="Set ${i + 1} done" aria-pressed="${!!s.done}">✓</button></td></tr>`).join("")}
+            <td><button class="plate" data-done aria-label="Set ${i + 1} done" aria-pressed="${!!s.done}">✓</button></td></tr>`; }).join("")}
           </tbody></table>
+          <input class="ex-note" data-note="${e.exercise_id}" value="${esc(e.note || "")}" placeholder="${e.last_note ? "Note (last: " + esc(e.last_note) + ")" : "Add a note: seat, grip, how it felt"}" maxlength="200" aria-label="Note for ${esc(e.name)}">
           <div class="ex-foot"><button class="btn-link" data-addset="${e.exercise_id}">Add set</button>
+            ${nextEx ? `<button class="btn-link" style="color:var(--dust)" data-ss="${e.exercise_id}" data-on="${paired ? 0 : 1}">${paired ? "Unlink superset" : "Superset with next"}</button>` : ""}
             ${e.sets.length > 1 ? `<button class="btn-link muted" style="color:var(--dust)" data-rmset="${e.sets[e.sets.length - 1].id}">Remove last set</button>` : ""}</div>
-        </section>`).join("")}
+        </section>`; }).join("")}
       <button class="btn btn-block btn-big" data-addex style="margin-top:18px">Add exercise</button>
       <label class="field" style="margin-top:24px">Notes<textarea id="wnotes" rows="3" placeholder="How it felt, machine settings, pain to watch...">${esc(w.notes)}</textarea></label>
       <button class="btn btn-danger btn-block" data-discard style="margin-top:28px">${live ? "Discard workout" : "Delete workout"}</button>`;
@@ -408,8 +416,18 @@ async function viewWorkout(id) {
     setTimeout(markNext, 0);
   };
   // The next set to do: first unticked set, in workout order
+  // Supersets are done in rounds: set 1 of each exercise in the group, then set 2 of each, and so on.
   const nextSet = () => {
-    for (const e of w.exercises) for (const [i, s] of e.sets.entries()) if (!s.done) return { e, s, i };
+    const ex = w.exercises;
+    for (let k = 0; k < ex.length; k++) {
+      const g = ex[k].superset;
+      if (!g) { for (const [i, s] of ex[k].sets.entries()) if (!s.done) return { e: ex[k], s, i }; continue; }
+      const group = [];
+      while (k < ex.length && ex[k].superset === g) group.push(ex[k++]);
+      k--;
+      const rounds = Math.max(...group.map((e) => e.sets.length));
+      for (let i = 0; i < rounds; i++) for (const e of group) if (e.sets[i] && !e.sets[i].done) return { e, s: e.sets[i], i };
+    }
     return null;
   };
   const markNext = () => {
@@ -418,7 +436,7 @@ async function viewWorkout(id) {
     if (n) view.querySelector(`tr[data-set="${n.s.id}"]`)?.classList.add("next");
     return n;
   };
-  const nextLabel = (n) => (n ? `Next: ${n.e.name}, set ${n.i + 1}, ${load(n.s.weight)} × ${repsText(n.s)}` : "All sets done: add an exercise or finish");
+  const nextLabel = (n) => (n ? `Next: ${n.e.name}, ${n.s.kind === "warmup" ? "warm-up" : `set ${n.e.sets.slice(0, n.i + 1).filter((x) => x.kind !== "warmup").length}`}, ${load(n.s.weight)} × ${repsText(n.s)}` : "All sets done: add an exercise or finish");
   const tickClock = () => { const c = $("#clock"); if (c) c.textContent = dur(mins(w.started_at, new Date().toISOString())); };
   clearInterval(clockTimer);
   if (live) clockTimer = setInterval(tickClock, 15000);
@@ -447,12 +465,21 @@ async function viewWorkout(id) {
     const inp = ev.target;
     if (inp.id === "wname") return api(`workouts/${id}`, { method: "PATCH", body: { name: inp.value } }).catch(fail);
     if (inp.id === "wnotes") return api(`workouts/${id}`, { method: "PATCH", body: { notes: inp.value } }).catch(fail);
+    if (inp.dataset.note) {
+      const e = w.exercises.find((x) => x.exercise_id == inp.dataset.note);
+      e.note = inp.value.trim();
+      return api(`workouts/${id}/exercises/${inp.dataset.note}`, { method: "PATCH", body: { note: e.note } }).catch(fail);
+    }
     const tr = inp.closest("tr[data-set]");
     if (!tr || !inp.dataset.f) return;
     const val = inp.dataset.f === "weight" ? parseNum(inp.value) : Math.round(parseNum(inp.value));
     inp.value = val ? num(val) : "";
     const s = allSets().find((x) => x.id == tr.dataset.set);
     const oldVal = s ? s[inp.dataset.f] : undefined;
+    if (inp.dataset.f === "weight") {
+      const e = w.exercises.find((x) => x.exercise_id == tr.closest("[data-ex]").dataset.ex);
+      if (e.best_weight > 0 && val > e.best_weight * 1.5 && val - e.best_weight >= 10) toast(`${num(val)} kg is ${num(val / e.best_weight)}× your best (${num(e.best_weight)}). Typo?`);
+    }
     saveField(tr, inp.dataset.f, val).then(() => { if (s && !s.done && oldVal !== val) cascade(tr, inp.dataset.f, oldVal, val); });
   };
   // Select the whole value on focus so typing replaces it
@@ -490,8 +517,11 @@ async function viewWorkout(id) {
         b.setAttribute("aria-pressed", next);
         const n = markNext();
         if (next && live) {
-          // Rest always starts: the next exercise may not be added yet
-          Rest.start(Rest.forEx(e.exercise_id, e.rest_s), e.exercise_id, nextLabel(n));
+          // Rest always starts (the next exercise may not be added yet), except between exercises of a superset round
+          const idx = e.sets.indexOf(s);
+          const sameRound = n && e.superset && n.e.superset === e.superset && n.e !== e && n.i === idx;
+          if (sameRound) { Rest.stop(); toast(`Now ${n.e.name}`); }
+          else Rest.start(Rest.forEx(e.exercise_id, e.rest_s), e.exercise_id, nextLabel(n));
           if (!n) $("[data-finish]")?.classList.add("pulse");
           // Bring the next set into view when it is in another exercise or off screen
           const row = n && view.querySelector(`tr[data-set="${n.s.id}"]`);
@@ -518,6 +548,19 @@ async function viewWorkout(id) {
         const rows = [...sec.querySelectorAll("tr[data-set]")];
         const row = rows.find((r) => !r.classList.contains("done")) || rows[rows.length - 1];
         return plateSheet(row ? parseNum($('[data-f="weight"]', row).value) : 0);
+      }
+      if (b.hasAttribute("data-kind")) {
+        const tr = b.closest("tr");
+        const s = allSets().find((x) => x.id == tr.dataset.set);
+        const kind = s.kind === "warmup" ? "normal" : "warmup";
+        s.kind = kind;
+        render();
+        try { await patchSet(s.id, { kind }); } catch (e) { fail(e); }
+        return;
+      }
+      if (b.dataset.ss) {
+        w = await api(`workouts/${id}/exercises/${b.dataset.ss}`, { method: "PATCH", body: { superset_next: b.dataset.on === "1" } });
+        return render();
       }
       if (b.dataset.addset) { w = await api("sets", { method: "POST", body: { workout_id: Number(id), exercise_id: Number(b.dataset.addset) } }); return render(); }
       if (b.dataset.rmset) { w = await api(`sets/${b.dataset.rmset}`, { method: "DELETE" }); return render(); }

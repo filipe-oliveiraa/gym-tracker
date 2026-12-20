@@ -176,3 +176,13 @@ label.btn { cursor: pointer; }
 .warn { color: var(--yellow); margin: 0 0 8px; }
 .goal-cta { border: 1px dashed var(--blue); background: transparent; color: var(--blue); }
 details summary { cursor: pointer; padding: 8px 0; }
+/* set number doubles as the warm-up toggle */
+.setno { background: transparent; color: var(--dust); font-weight: 700; min-width: 30px; min-height: var(--tap); padding: 0; }
+.sets tr.warm .setno { color: var(--yellow); }
+.sets tr.warm td.in input { color: var(--dust); }
+.ex-note { background: transparent; border: 0; border-bottom: 1px dashed var(--seam); border-radius: 0; padding: 6px 0;
+  min-height: 36px; font-size: 15px; color: var(--chalk); margin-top: 4px; }
+/* superset: exercises joined by a blue rail */
+.ex.ss { border-left: 3px solid var(--blue); padding-left: 12px; margin-left: -15px; }
+.ex.ss-joined { border-bottom-color: transparent; padding-bottom: 0; }
+.ss-label { color: var(--blue); font-size: 13px; font-weight: 700; margin-bottom: 4px; }

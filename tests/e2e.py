@@ -130,6 +130,36 @@ def main():
             page.locator(".item", has_text="Bench Press").first.click()
             expect(page.locator(".records")).to_contain_text("62.5 kg")
             shot("exercise")
+            # Superset, warm-up and note in a second workout
+            page.locator('#tabs a[data-tab="home"]').click()
+            page.get_by_role("button", name="Start empty workout").click()
+            for name in ("Dumbbell Curl", "Triceps Pushdown"):
+                page.get_by_role("button", name="Add exercise").click()
+                page.locator("#ex-q").fill(name)
+                page.locator(".pick", has_text=name).first.click()
+            curl = page.locator("section.ex", has_text="Dumbbell Curl")
+            tri = page.locator("section.ex", has_text="Triceps Pushdown")
+            curl.get_by_role("button", name="Superset with next").click()
+            expect(page.locator(".ss-label")).to_contain_text("Superset")
+            curl.get_by_label("Weight, set 1").fill("12")
+            curl.get_by_label("Reps, set 1").fill("10")
+            curl.get_by_label("Set 1 done").click()
+            expect(page.locator("#toast")).to_contain_text("Now Triceps Pushdown")
+            expect(page.locator("#rest")).to_be_hidden()                      # no rest inside a superset round
+            tri.get_by_label("Weight, set 1").fill("25")
+            tri.get_by_label("Reps, set 1").fill("12")
+            tri.get_by_label("Set 1 done").click()
+            expect(page.locator("#rest")).to_be_visible()                     # rest after the round
+            curl.get_by_role("button", name="Add set").click()
+            curl.locator("button.setno").nth(1).click()                       # mark set 2 as warm-up
+            expect(curl.locator("tr.warm")).to_have_count(1)
+            curl.locator(".ex-note").fill("Seat 3")
+            curl.locator(".ex-note").blur()
+            shot("superset")
+            page.once("dialog", lambda d: d.accept())
+            page.get_by_role("button", name="Discard workout").click()
+            expect(page.get_by_role("button", name="Start empty workout")).to_be_visible()
+
             # Food: scan a product from a photo, log it, set goals, find a hand-made food by search
             import json as _json
             png = Path(data) / "ean.png"
@@ -142,7 +172,7 @@ def main():
                        "barcode": ean})
             post_food({"name": "Marmita frango e arroz", "kcal": 150, "protein": 14, "carbs": 18, "fat": 2,
                        "serving_g": 400})
-            page.get_by_role("link", name="Food").click()
+            page.locator('#tabs a[data-tab="food"]').click()
             expect(page.locator(".goal-cta")).to_be_visible()                 # no goals yet: clear call to action
             page.get_by_role("button", name="Scan or add food").click()
             page.locator("#fq").fill("zzzz")
@@ -185,7 +215,7 @@ def main():
             page.locator(".sheet [data-add]").click()
             expect(page.locator('#view [data-macro="kcal"]')).to_contain_text("721")
             shot("food")
-            page.get_by_role("link", name="Home").click()
+            page.locator('#tabs a[data-tab="home"]').click()
             expect(page.locator("#view")).to_contain_text("721 of 2600 kcal")
             shot("home")
             assert not errors, errors
