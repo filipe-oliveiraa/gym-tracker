@@ -203,3 +203,9 @@ details summary { cursor: pointer; padding: 8px 0; }
 .cam-aim { position: absolute; left: 10%; right: 10%; top: 25%; bottom: 25%; border: 3px solid var(--blue); border-radius: 10px;
   box-shadow: 0 0 0 999px rgba(10, 13, 18, .35); pointer-events: none; }
 .cam-wrap { overflow: hidden; border-radius: 12px; }
+
+.next-card { border: 1px solid var(--seam); border-radius: 16px; padding: 16px; }
+.home-macros { display: block; color: inherit; }
+.item.is-next { border-left: 3px solid var(--blue); padding-left: 12px; }
+.seg a { flex: 1; min-height: 36px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--dust); border-radius: 9px; text-decoration: none; }
+.seg a.on { background: var(--steel); color: var(--chalk); }

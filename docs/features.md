@@ -5,12 +5,20 @@ What the app does today, from the user's side. Keep this in sync with every rele
 ## Access
 - Over Tailscale with HTTPS at `https://gym.<tailnet>.ts.net` once the add-on has a Tailscale key (runbook), otherwise `http://<pi>:8099`. When HTTPS exists, the plain address forwards to it automatically (not inside the HA panel).
 
+## Navigation
+Five tabs at the bottom:
+- **Home**: a summary of today. The next workout of the rotation (the routine after the last one done, Push > Pull > Legs > ...) with one big Start button, or "Continue" while one is open, or what was done today. Food today as macro bars. This week and recent records.
+- **Train**: where training happens. Start any routine (the next one is marked) or an empty workout. ‹ › moves through days, like Food: every day shows what was done ("Rest day" when nothing). Links to edit routines.
+- **Food**: the food log (below).
+- **Progress**: History and Exercises (records, charts, how weight is logged, machines).
+- **Me**: switch person, goals, routines, exports, API docs.
+
 ## People
 - Profiles from the add-on option `users` (default Filipe, Sofia). Each person only sees their own workouts, routines and records. Exercises are shared.
-- On the direct port you pick a profile once per phone ("Switch person" on Home). Under the HA "Gym" panel the profile is taken from the logged-in HA user.
+- On the direct port you pick a profile once per phone ("Switch person" in Me). Under the HA "Gym" panel the profile is taken from the logged-in HA user.
 
 ## Logging a workout
-- Start an empty workout or a routine from Home. Only one workout can be open per person; Home shows "Continue" while one is open, and it survives closing the app or the phone dying.
+- Start the next routine from Home, or any routine or an empty workout from Train. Only one workout can be open per person; Home and Train show "Continue" while one is open, and it survives closing the app or the phone dying.
 - Every set is pre-filled with the same set from the last session of that exercise. The "Last" column shows it; tap it to copy it back.
 - Weight accepts a comma or a dot (iOS Portuguese keypad). Bodyweight sets use 0 kg and show as "BW".
 - Tap the circle to complete a set. That starts the rest timer and checks for records. Sets that are never ticked are dropped when the workout is finished.
@@ -54,7 +62,7 @@ Change both settings on the exercise page ("How it is logged"); they apply to pa
 - Named templates with exercises, sets, reps and rest. Starting one creates the sets, pre-filled from last time (or the target reps the first time).
 
 ## Data
-- Home: "Download workouts (CSV)" and "Download food (CSV)". `export.json` includes foods, food logs and goals.
+- Me: "Download workouts (CSV)" and "Download food (CSV)". `export.json` includes foods, food logs and goals.
 - Bulk export and import through the API (`docs/api.md`), used to bring in old history and for analysis by Claude. Imported workouts are marked "Imported" in History and on the workout page, and every import can be undone as a batch.
 
 ## Food
@@ -68,9 +76,9 @@ A "Food" tab per person, like MyFitnessPal but on the Pi.
 - Tap a logged food to change the amount or the meal, or remove it.
 - Each food shows where it comes from (Open Food Facts or your own) and can be edited ("Edit food"). A label check warns when the kcal do not match the macros (protein and carbs 4 kcal/g, fat 9 kcal/g), the classic "banana with 27 kcal" error; the edit form checks it while you type. Edits to Open Food Facts products are never overwritten.
 - Without goals, the Food tab starts with "Set your daily goals to see what is left". Going over a goal is shown as information ("120 kcal over"), with no red and no streaks.
-- Home shows "Food today": kcal against the goal and protein left.
+- Home shows "Food today" as the same macro bars as Food.
 - Daily goals per person ("Set daily goals"): calories, then macros in grams or as a percentage of the calories (protein and carbs 4 kcal/g, fat 9 kcal/g). The sheet shows each macro in grams and percent and what the macros add up to.
 - Every product looked up or found online is saved on the Pi, so the foods you eat work offline and instantly afterwards.
 
 ## API docs
-- "API docs" link at the bottom of Home opens Swagger UI (`/api/docs`): every endpoint, its fields and examples, and "Try it out". Served from the Pi, no internet needed.
+- "API docs" in Me opens Swagger UI (`/api/docs`): every endpoint, its fields and examples, and "Try it out". Served from the Pi, no internet needed.

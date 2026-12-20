@@ -322,54 +322,128 @@ function viewProfile() {
   };
 }
 
+// Next routine in the rotation: the one after the last routine done (matched by id, or by name for imports)
+function nextRoutine(routines, done) {
+  if (!routines.length) return null;
+  const last = done.find((w) => routines.some((r) => r.id === w.routine_id || r.name === w.name));
+  if (!last) return routines[0];
+  const i = routines.findIndex((r) => r.id === last.routine_id || r.name === last.name);
+  return routines[(i + 1) % routines.length];
+}
+
+async function startWorkout(b, routineId) {
+  b.disabled = true;
+  try {
+    const w = await api("workouts", { method: "POST", body: { user: S.user, routine_id: routineId ? Number(routineId) : null } });
+    location.hash = `#/workout/${w.id}`;
+  } catch (e) { fail(e); b.disabled = false; }
+}
+
+const secureHint = () => location.protocol === "http:" && S.config.https_url ? `<a class="item" href="${esc(S.config.https_url)}" style="border:0;padding-top:0">
+  <div class="item-title" style="color:var(--blue)">Open the secure version</div>
+  <div class="item-sub">Needed for the barcode scanner. Add it to the home screen instead of this one.</div></a>` : "";
+
+// Home: a summary of today. Training happens in Train, food in Food.
 async function viewHome() {
-  const [active, routines, sum, food] = await Promise.all([
+  const [active, routines, sum, food, done] = await Promise.all([
     api(`workouts/active?user=${U()}`), api(`routines?user=${U()}`), api(`summary?user=${U()}`),
-    api(`nutrition/day?user=${U()}&day=${isoDay(new Date())}`).catch(() => null),
+    api(`nutrition/day?user=${U()}&day=${isoDay(new Date())}`).catch(() => null), api(`workouts?user=${U()}&limit=20`),
   ]);
+  const next = nextRoutine(routines, done);
   const max = Math.max(1, ...sum.weeks);
+  const today = done.filter((w) => isoDay(new Date(w.started_at)) === isoDay(new Date()));
   view.innerHTML = `
-    <div class="spread"><h1>${esc(S.user)}</h1><button class="btn-link" data-switch>Switch person</button></div>
-    ${location.protocol === "http:" && S.config.https_url ? `<a class="item" href="${esc(S.config.https_url)}" style="border:0;padding-top:0">
-      <div class="item-title" style="color:var(--blue)">Open the secure version</div>
-      <div class="item-sub">Needed for the barcode scanner. Add it to the home screen instead of this one.</div></a>` : ""}
+    <h1>Hi ${esc(S.user)}</h1>
+    ${secureHint()}
+    <h2>Training</h2>
     ${active ? `<a class="continue" href="#/workout/${active.id}"><b>Continue ${esc(active.name)}</b>
         <div class="small">Started at ${fmtTime(active.started_at)}</div></a>`
-      : `<button class="btn btn-primary btn-block btn-big" data-start>Start empty workout</button>`}
-    ${food ? `<a class="item" href="#/food" style="margin-top:14px;border-top:1px solid var(--seam)">
-      <div class="spread"><span class="item-title">Food today</span><span class="muted small">${food.goals.kcal ? `${r0((food.totals.kcal / food.goals.kcal) * 100)}%` : ""}</span></div>
-      <div class="item-sub">${food.goals.kcal ? `${r0(food.totals.kcal)} of ${r0(food.goals.kcal)} kcal` : `${r0(food.totals.kcal)} kcal`}${food.goals.protein ? `, ${r0(Math.max(0, food.goals.protein - food.totals.protein))} g protein left` : ""}${!food.goals.kcal ? ", set goals in Food" : ""}</div></a>` : ""}
-    <h2>Routines</h2>
-    ${routines.length ? `<div class="list">${routines.map((r) => `<div class="item spread"><div>
-        <div class="item-title">${esc(r.name)}</div>
-        <div class="item-sub">${esc(r.items.map((i) => i.name).join(", ")) || "No exercises yet"}</div></div>
-        ${active ? "" : `<button class="btn btn-sm btn-primary" data-routine="${r.id}">Start</button>`}</div>`).join("")}</div>`
-      : `<p class="muted">Save your usual sessions (Push, Pull, Legs) as routines and start them with one tap.</p>
-         <a class="btn btn-sm" href="#/routine/new">Create a routine</a>`}
-    <h2>Consistency</h2>
+      : today.length ? `<a class="item" href="#/workout/${today[0].id}"><div class="item-title">Done today: ${esc(today[0].name)}</div>
+        <div class="item-sub">${today[0].sets} sets, ${kg(today[0].volume)} lifted${next ? `. Next time: ${esc(next.name)}` : ""}</div></a>`
+      : next ? `<div class="next-card"><div><div class="small muted">Next workout</div><div class="item-title" style="font-size:22px">${esc(next.name)}</div>
+        <div class="item-sub">${esc(next.items.map((i) => i.name).join(", "))}</div></div>
+        <button class="btn btn-primary btn-block btn-big" data-routine="${next.id}" style="margin-top:12px">Start ${esc(next.name)}</button>
+        <a class="btn-link" href="#/train" style="display:inline-block;margin-top:10px">Other workout</a></div>`
+      : `<a class="btn btn-primary btn-block btn-big" href="#/train">Go to Train</a>`}
+    ${food ? `<h2 class="spread"><span>Food today</span><a class="btn-link small" href="#/food">Open</a></h2>
+      <a href="#/food" class="home-macros" aria-label="Food today">${macroBlock(food.totals, food.goals || {})}</a>` : ""}
+    <h2>This week</h2>
     <div class="figures"><div class="figure"><b>${sum.week}</b><span class="small muted">workouts in the last 7 days</span></div>
       <div class="figure"><b>${sum.total}</b><span class="small muted">workouts logged</span></div></div>
     <div class="bars" aria-label="Workouts per week, last 12 weeks">${sum.weeks.map((w, i) =>
       `<div class="${i === sum.weeks.length - 1 ? "now" : ""}" style="height:${(w / max) * 100}%" title="${w} workouts"></div>`).join("")}</div>
     <div class="axis" style="margin-top:6px"><span>12 weeks ago</span><span>This week</span></div>
-    ${sum.recent_prs.length ? `<h2>New records, last 30 days</h2><div class="list">` + sum.recent_prs.map((p) => `
+    ${sum.recent_prs.length ? `<h2>New records, last 30 days</h2><div class="list">` + sum.recent_prs.slice(0, 5).map((p) => `
       <a class="item spread" href="#/exercise/${p.exercise_id}"><div><div class="item-title">${esc(p.name)}</div>
         <div class="item-sub">${p.kind === "reps" ? `${p.reps} reps` : `${num(p.weight)} kg × ${p.reps}`}, ${ago(p.started_at)}</div></div>
-        <span class="chip record">${p.kind === "reps" ? `${p.value} reps` : kg(p.e1rm)}</span></a>`).join("") + `</div>` : ""}
-    <p class="small" style="margin-top:32px"><a class="muted" href="api/export.csv?user=${U()}" download>Download workouts (CSV)</a>
-      <br><a class="muted" href="api/export/food.csv?user=${U()}" download style="display:inline-block;margin-top:12px">Download food (CSV)</a>
-      <br><a class="muted" href="api/docs" target="_blank" rel="noopener" style="display:inline-block;margin-top:12px">API docs</a></p>`;
-  view.onclick = async (ev) => {
+        <span class="chip record">${p.kind === "reps" ? `${p.value} reps` : kg(p.e1rm)}</span></a>`).join("") + `</div>` : ""}`;
+  view.onclick = (ev) => {
+    const b = ev.target.closest("button");
+    if (b?.dataset.routine) startWorkout(b, b.dataset.routine);
+  };
+}
+
+// Train: start a routine, see what was done on any day (‹ ›), manage routines
+async function viewTrain(dayArg) {
+  const day = dayArg && /^\d{4}-\d{2}-\d{2}$/.test(dayArg) ? dayArg : isoDay(new Date());
+  const isToday = day === isoDay(new Date());
+  const [active, routines, done] = await Promise.all([
+    api(`workouts/active?user=${U()}`), api(`routines?user=${U()}`), api(`workouts?user=${U()}&limit=400`),
+  ]);
+  const next = nextRoutine(routines, done);
+  const onDay = done.filter((w) => isoDay(new Date(w.started_at)) === day);
+  view.innerHTML = `
+    <div class="spread"><h1 style="margin:0">Train</h1>
+      <div class="row"><a class="icon-btn btn" href="#/train/${shiftDay(day, -1)}" aria-label="Previous day">‹</a>
+        <span class="small" style="min-width:84px;text-align:center">${dayLabel(day)}</span>
+        <a class="icon-btn btn" href="#/train/${shiftDay(day, 1)}" aria-label="Next day">›</a></div></div>
+    ${active ? `<a class="continue" href="#/workout/${active.id}" style="margin-top:14px"><b>Continue ${esc(active.name)}</b>
+        <div class="small">Started at ${fmtTime(active.started_at)}</div></a>` : ""}
+    ${onDay.length ? `<h2>${isToday ? "Done today" : "Done this day"}</h2><div class="list">${onDay.map((w) => `<a class="item" href="#/workout/${w.id}">
+        <div class="spread"><span class="item-title">${esc(w.name)}</span><span class="small muted">${fmtTime(w.started_at)}</span></div>
+        <div class="item-sub">${dur(mins(w.started_at, w.ended_at))}, ${w.sets} sets, ${kg(w.volume)} lifted</div>
+        <div class="small" style="margin-top:4px">${esc(w.exercise_names.join(", "))}</div></a>`).join("")}</div>`
+      : !isToday ? `<p class="muted" style="margin-top:18px">Rest day. Nothing logged on ${dayLabel(day).toLowerCase()}.</p>` : ""}
+    ${isToday && !active ? `<h2>Start a workout</h2>
+      ${routines.length ? `<div class="list">${routines.map((r) => `<div class="item spread${next && r.id === next.id ? " is-next" : ""}"><div>
+          <div class="item-title">${esc(r.name)}${next && r.id === next.id ? ` <span class="chip">Next</span>` : ""}</div>
+          <div class="item-sub">${esc(r.items.map((i) => i.name).join(", ")) || "No exercises yet"}</div></div>
+          <button class="btn btn-sm ${next && r.id === next.id ? "btn-primary" : ""}" data-routine="${r.id}" aria-label="Start ${esc(r.name)}">Start</button></div>`).join("")}</div>`
+        : `<p class="muted">Save your usual sessions (Push, Pull, Legs) as routines: every set then opens with last time's weights.</p>`}
+      <button class="btn btn-block" data-start style="margin-top:12px">Start empty workout</button>` : ""}
+    ${!isToday ? `<a class="btn-link" href="#/train" style="display:inline-block;margin-top:18px">Back to today</a>` : ""}
+    <h2>Routines</h2>
+    <div class="row"><a class="btn btn-sm" href="#/routines">Edit routines</a><a class="btn btn-sm" href="#/routine/new">New routine</a></div>`;
+  view.onclick = (ev) => {
     const b = ev.target.closest("button");
     if (!b) return;
-    if (b.hasAttribute("data-switch")) { localStorage.removeItem("gym.user"); S.user = null; S.exercises = null; return route(); }
-    if (b.hasAttribute("data-start") || b.dataset.routine) {
-      b.disabled = true;
-      try {
-        const w = await api("workouts", { method: "POST", body: { user: S.user, routine_id: b.dataset.routine ? Number(b.dataset.routine) : null } });
-        location.hash = `#/workout/${w.id}`;
-      } catch (e) { fail(e); b.disabled = false; }
-    }
+    if (b.hasAttribute("data-start") || b.dataset.routine) startWorkout(b, b.dataset.routine);
+  };
+}
+
+// Progress: History and Exercises under one tab
+function progressSeg(on) {
+  return `<div class="seg" role="tablist" style="margin-bottom:14px">
+    <a role="tab" href="#/progress" class="${on === "history" ? "on" : ""}" aria-selected="${on === "history"}">History</a>
+    <a role="tab" href="#/progress/exercises" class="${on === "exercises" ? "on" : ""}" aria-selected="${on === "exercises"}">Exercises</a></div>`;
+}
+
+// Me: who is using the app, goals, data, settings
+function viewMe() {
+  view.innerHTML = `
+    <div class="spread"><h1>${esc(S.user)}</h1><button class="btn-link" data-switch>Switch person</button></div>
+    ${secureHint()}
+    <div class="list" style="margin-top:10px">
+      <a class="item" href="#/food"><div class="item-title">Daily food goals</div><div class="item-sub">Set them at the bottom of Food</div></a>
+      <a class="item" href="#/routines"><div class="item-title">Routines</div><div class="item-sub">Edit, reorder, plan RIR per set</div></a>
+      <a class="item" href="#/progress/exercises"><div class="item-title">Exercises and machines</div><div class="item-sub">How weight is logged, machines, records</div></a>
+      <a class="item" href="api/export.csv?user=${U()}" download><div class="item-title">Download workouts (CSV)</div></a>
+      <a class="item" href="api/export/food.csv?user=${U()}" download><div class="item-title">Download food (CSV)</div></a>
+      <a class="item" href="api/docs" target="_blank" rel="noopener"><div class="item-title">API docs</div><div class="item-sub">For imports and automations</div></a>
+    </div>
+    <p class="small muted" style="margin-top:20px">Your data stays on the Pi at home.</p>`;
+  view.onclick = (ev) => {
+    if (ev.target.closest("[data-switch]")) { localStorage.removeItem("gym.user"); S.user = null; S.exercises = null; route(); }
   };
 }
 
@@ -384,7 +458,7 @@ async function viewWorkout(id) {
       <div class="wo-head spread">
         <div style="flex:1;min-width:0"><input class="wo-title" id="wname" value="${esc(w.name)}" aria-label="Workout name">
           <div class="small muted">${fmtDate(w.started_at)}, ${live ? `<span id="clock"></span>` : dur(mins(w.started_at, w.ended_at))}${w.source === "import" ? `, imported (${esc(w.import_batch)})` : ""}</div></div>
-        ${live ? `<button class="btn btn-ok" data-finish>Finish</button>` : `<a class="btn" href="#/history">Close</a>`}
+        ${live ? `<button class="btn btn-ok" data-finish>Finish</button>` : `<a class="btn" href="#/train">Close</a>`}
       </div>
       ${w.exercises.map((e, ei) => {
         const nextEx = w.exercises[ei + 1];
@@ -665,14 +739,14 @@ async function viewWorkout(id) {
         const r = await api(`workouts/${id}`, { method: "PATCH", body: { finish: true } });
         Rest.stop(); clearInterval(clockTimer); Wake.wanted = false; Wake.off();
         toast(r.deleted ? "Nothing was ticked, so the workout was not saved" : "Workout saved");
-        if (r.deleted) location.hash = "#/"; else route();  // same URL, so hashchange would not fire
+        if (r.deleted) location.hash = "#/train"; else route();  // same URL, so hashchange would not fire
         return;
       }
       if (b.hasAttribute("data-discard")) {
         if (!confirm(live ? "Discard this workout? Nothing will be saved." : "Delete this workout and its sets?")) return;
         await api(`workouts/${id}`, { method: "DELETE" });
         Rest.stop(); clearInterval(clockTimer); Wake.wanted = false; Wake.off();
-        location.hash = live ? "#/" : "#/history";
+        location.hash = live ? "#/train" : "#/progress";
       }
     } catch (e) { fail(e); }
   };
@@ -680,17 +754,17 @@ async function viewWorkout(id) {
 
 async function viewHistory() {
   const list = await api(`workouts?user=${U()}&limit=200`);
-  view.innerHTML = `<h1>History</h1>` + (list.length ? `<div class="list">` + list.map((w) => `
+  view.innerHTML = `<h1>Progress</h1>${progressSeg("history")}` + (list.length ? `<div class="list">` + list.map((w) => `
     <a class="item" href="#/workout/${w.id}">
       <div class="spread"><span class="item-title">${esc(w.name)}${w.source === "import" ? ` <span class="chip">Imported</span>` : ""}</span><span class="small muted">${fmtDate(w.started_at)}</span></div>
       <div class="item-sub">${dur(mins(w.started_at, w.ended_at))}, ${w.sets} sets, ${kg(w.volume)} lifted</div>
       <div class="small" style="margin-top:4px">${esc(w.exercise_names.join(", "))}</div></a>`).join("") + `</div>`
-    : `<p class="muted">Finished workouts show up here.</p><a class="btn btn-primary" href="#/">Start a workout</a>`);
+    : `<p class="muted">Finished workouts show up here.</p><a class="btn btn-primary" href="#/train">Start a workout</a>`);
 }
 
 async function viewExercises() {
   const all = await exercises(true);
-  view.innerHTML = `<h1>Exercises</h1><input id="q" type="search" placeholder="Search by name or muscle" style="margin-bottom:8px"><div id="list" class="list"></div>`;
+  view.innerHTML = `<h1>Progress</h1>${progressSeg("exercises")}<input id="q" type="search" placeholder="Search by name or muscle" style="margin-bottom:8px"><div id="list" class="list"></div>`;
   const render = () => {
     const qv = $("#q").value.toLowerCase();
     const hits = all.filter((e) => !qv || e.name.toLowerCase().includes(qv) || e.muscle.toLowerCase().includes(qv));
@@ -774,7 +848,7 @@ async function viewExercise(id) {
   view.onclick = (ev) => {
     const b = ev.target.closest("button");
     if (!b || b.closest("#vform")) return;
-    if (b.hasAttribute("data-back")) return history.length > 1 ? history.back() : (location.hash = "#/exercises");
+    if (b.hasAttribute("data-back")) return history.length > 1 ? history.back() : (location.hash = "#/progress/exercises");
     if (b.dataset.m) { metric = b.dataset.m; localStorage.setItem("gym.metric", metric); render(); }
     if (b.dataset.vdel) return saveVariants(st.exercise.variants.filter((_, i) => i != b.dataset.vdel));
     if (b.dataset.wm || b.dataset.uni) {
@@ -1274,10 +1348,14 @@ async function route() {
     $("#tabs").classList.remove("hidden");
     const [, page, arg] = (location.hash || "#/").split("/");
     if (page !== "workout") { Wake.wanted = false; Wake.off(); }
-    const tab = { "": "home", workout: "home", food: "food", history: "history", exercises: "exercises", exercise: "exercises", routines: "routines", routine: "routines" }[page || ""];
+    const tab = { "": "home", train: "train", workout: "train", routines: "train", routine: "train", food: "food",
+      progress: "progress", history: "progress", exercises: "progress", exercise: "progress", me: "me" }[page || ""];
     document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
     window.scrollTo(0, 0);
     if (page === "workout") return await viewWorkout(arg);
+    if (page === "train") return await viewTrain(arg);
+    if (page === "me") return viewMe();
+    if (page === "progress") return arg === "exercises" ? await viewExercises() : await viewHistory();
     if (page === "history") return await viewHistory();
     if (page === "exercises") return await viewExercises();
     if (page === "exercise") return await viewExercise(arg);

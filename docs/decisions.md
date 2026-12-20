@@ -31,3 +31,6 @@ Searching "banana" listed branded products containing the word before plain bana
 
 ## Machines are a property of the exercise, not separate exercises
 Filipe does some cable exercises on a big tower or, when it is busy, on a small one where the same effort is about half the weight. Separate exercises would split the history and the routine would need both. Instead an exercise has a list of machines and each workout exercise records which one was used; prefill and "Last time" come from the last session on the same machine. Records and charts still mix machines (backlog). Barbell exercises Filipe logs as plates per side use `weight_mode` `each`; volume doubles and the plate calculator adds the bar.
+
+## Home is a summary, Train is where you train
+The first layout put starting workouts, routines and food on Home, with History, Exercises and Routines as tabs. Filipe found it unclear where to log a workout. Now: Home (today at a glance, next routine one tap away), Train (start, and days with ‹ › like Food), Food, Progress (History and Exercises), Me. Routines live under Train. The next routine is derived from the last workout (by routine id, or by name for imported ones), so there is no extra state to keep.

@@ -102,6 +102,7 @@ def main():
 
             page.goto(base)
             page.get_by_role("button", name="Filipe").click()
+            page.locator('#tabs a[data-tab="train"]').click()
             page.get_by_role("button", name="Start empty workout").click()
             page.get_by_role("button", name="Add exercise").click()
             page.locator("#ex-q").fill("bench press")
@@ -156,15 +157,17 @@ def main():
             page.get_by_role("button", name="Finish").click()
             expect(page.locator(".wo-head")).to_contain_text("Close")
             shot("finished")
-            page.get_by_role("link", name="History").click()
+            page.locator('#tabs a[data-tab="train"]').click()               # Train shows what was done today
+            expect(page.locator("#view")).to_contain_text("Done today")
+            page.locator('#tabs a[data-tab="progress"]').click()
             expect(page.locator(".item")).to_have_count(1)
             expect(page.locator(".item")).to_contain_text("3 sets")
-            page.get_by_role("link", name="Exercises").click()
+            page.get_by_role("tab", name="Exercises").click()
             page.locator(".item", has_text="Bench Press").first.click()
             expect(page.locator(".records")).to_contain_text("62.5 kg")
             shot("exercise")
             # Superset, warm-up and note in a second workout
-            page.locator('#tabs a[data-tab="home"]').click()
+            page.locator('#tabs a[data-tab="train"]').click()
             page.get_by_role("button", name="Start empty workout").click()
             for name in ("Dumbbell Curl", "Triceps Pushdown"):
                 page.get_by_role("button", name="Add exercise").click()
@@ -205,13 +208,14 @@ def main():
             expect(page.get_by_role("button", name="Start empty workout")).to_be_visible()
 
             # Machines: name two cable towers on the exercise, then pick one inside a workout
-            page.get_by_role("link", name="Exercises").click()
+            page.locator('#tabs a[data-tab="progress"]').click()
+            page.get_by_role("tab", name="Exercises").click()
             page.locator(".item", has_text="Triceps Pushdown").first.click()
             for m in ("Big cables", "Small cables"):
                 page.locator("#vname").fill(m)
                 page.locator("#vname").press("Enter")
                 expect(page.locator(".list")).to_contain_text(m)
-            page.locator('#tabs a[data-tab="home"]').click()
+            page.locator('#tabs a[data-tab="train"]').click()
             page.get_by_role("button", name="Start empty workout").click()
             page.get_by_role("button", name="Add exercise").click()
             page.locator("#ex-q").fill("Triceps Pushdown")
@@ -283,7 +287,7 @@ def main():
             expect(page.locator('#view [data-macro="kcal"]')).to_contain_text("721")
             shot("food")
             page.locator('#tabs a[data-tab="home"]').click()
-            expect(page.locator("#view")).to_contain_text("721 of 2600 kcal")
+            expect(page.locator('#view [data-macro="kcal"]')).to_contain_text("721")   # Home summarises today
             shot("home")
             assert not errors, errors
             browser.close()
