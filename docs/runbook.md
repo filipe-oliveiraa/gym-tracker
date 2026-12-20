@@ -10,22 +10,30 @@ Needs: GitHub login, HA admin.
 4. Find "Gym Tracker" (scroll to the repository's section) > Install. Turn on "Start on boot", "Watchdog" and "Show in sidebar". Start.
 5. Log tab shows `Uvicorn running on http://0.0.0.0:8099`. Open `http://100.115.220.48:8099` on the phone > Share > Add to Home Screen. Same on Sofia's phone.
 
-## Turn on HTTPS (needed for the camera barcode scanner)
-The add-on can join the tailnet as its own small node (`gym`) and serve **only this app** over HTTPS with a real Tailscale certificate, at `https://gym.<tailnet>.ts.net`. Nothing is exposed to the internet (no Funnel), Home Assistant is not involved, and the node can be limited to the two of you.
+## Turn on HTTPS (needed for the live barcode camera)
+The add-on joins the tailnet as its own small node (`gym`) and serves **only this app** over HTTPS with a real Tailscale certificate, at `https://gym.<tailnet>.ts.net`. Nothing is exposed to the internet (no Funnel) and Home Assistant is not involved. Once it works, the plain `http://<pi>:8099` address forwards to it by itself.
 1. Tailscale admin > DNS: MagicDNS on, **HTTPS Certificates** on (once per tailnet).
-2. Tailscale admin > Access controls: add the tag and a rule so only household members reach it on 443, and the node itself reaches nothing:
-   ```jsonc
-   "tagOwners": { "tag:gym": ["autogroup:admin"] },
-   "grants": [ { "src": ["autogroup:member"], "dst": ["tag:gym"], "ip": ["tcp:443"] } ]
-   ```
-   If the policy already gives members access to everything, the grant is implied; keep it anyway so the intent is explicit. Add a test: `{"src": "autogroup:member", "accept": ["tag:gym:443"]}` and `{"src": "tag:ci", "deny": ["tag:gym:443"]}`.
-3. Tailscale admin > Settings > Keys > Generate auth key: **one-off**, **pre-approved**, tag `tag:gym`, expiry 1 day.
-4. HA > Add-ons > Gym Tracker > Configuration: paste it into `tailscale_authkey` (leave `tailscale_hostname` as `gym`) > Save > Restart.
-5. Log tab shows the node; Tailscale admin shows machine `gym` (tagged nodes do not expire). Clear `tailscale_authkey` and save: the login is stored in the add-on's data and survives restarts and restores.
-6. On each phone open `https://gym.<tailnet>.ts.net` > Share > Add to Home Screen, and delete the old `http://...:8099` shortcut (Home also shows a link to the secure version). Pick your name once more: each address keeps its own settings.
-7. Optional, tighter: Add-on > Configuration > Network > clear port 8099 so the app is no longer on the home LAN at all (only the tailnet HTTPS address and the HA panel remain).
+2. Tailscale admin > Settings > Keys > Generate auth key: **one-off**, **pre-approved** (optionally tagged `tag:gym`, see below).
+3. HA > Add-ons > Gym Tracker > Configuration: paste it into `tailscale_authkey` > Save > Restart. Then clear the field and save: the login is kept in the add-on's data.
 
-Note: the certificate name (`gym.<tailnet>.ts.net`) is public in Certificate Transparency logs, like every Tailscale HTTPS name. The tailnet name is random; nothing is reachable from outside the tailnet.
+Open the app on each phone; it moves to the secure address. Share > Add to Home Screen from there and delete the old shortcut. Pick your name once more (each address keeps its own settings).
+
+Optional, tighter access: tag the node and allow only household members on 443.
+```jsonc
+"tagOwners": { "tag:gym": ["autogroup:admin"] },
+"grants": [ { "src": ["autogroup:member"], "dst": ["tag:gym"], "ip": ["tcp:443"] } ]
+// tests: {"src": "autogroup:member", "accept": ["tag:gym:443"]}, {"src": "tag:ci", "deny": ["tag:gym:443"]}
+```
+Tagged nodes never expire. Without a tag the node belongs to you: disable its key expiry in the Machines list.
+Optional, tighter network: Add-on > Configuration > Network > clear port 8099 so the app is not on the home LAN at all.
+
+Note: the certificate name (`gym.<tailnet>.ts.net`) is public in Certificate Transparency logs, like every Tailscale HTTPS name. That reveals the name only; nothing is reachable from outside the tailnet.
+
+## Rest timer push on a locked phone
+Web apps cannot ring on a locked iPhone, so the Pi sends a notification through the Home Assistant app when a rest ends while the Gym app is in the background or the screen is locked (cancelled as soon as you come back to it).
+- Add-on option `notify` maps each person to their HA notify service: `Filipe=mobile_app_iphone_de_filipe`, `Sofia=mobile_app_iphone_17_de_sofia` (defaults). A new phone gets a new service name: HA > Developer tools > Actions, search `notify.mobile_app`.
+- iPhone: Settings > Notifications > Home Assistant: allow notifications and **Time Sensitive** (so it breaks through Focus).
+- Not arriving: the add-on log shows `rest push failed: ...`.
 
 ## Update to a new version
 HA > Settings > Add-ons > Gym Tracker > Update (the changelog is shown). If "Update" does not appear: Add-on store > ⋮ > Check for updates. Data is kept; migrations run on start.
@@ -41,7 +49,7 @@ The Supervisor cannot install an older image directly. Use the backup HA takes b
 |---|---|
 | "Can't reach the Pi" in the app | Tailscale on in the phone? `http://100.115.220.48:8123` opens? |
 | HA works, app does not | Add-on > Info: running? Log tab errors? Start it; Watchdog restarts it on crashes |
-| `https://gym...` does not load | Add-on log: Tailscale login failed (new key, step 3) or `serve failed` (HTTPS Certificates off, step 1). The app still works on port 8099 meanwhile |
+| `https://gym...` does not load | Add-on log: Tailscale login failed (new key, step 2) or `serve failed` (HTTPS Certificates off, step 1). The app still works on port 8099 meanwhile (it only forwards once HTTPS answers) |
 | Install fails "pull access denied" | The GHCR package is still private (First install, step 2) |
 | Old UI after an update | Pull to refresh; the page itself is never cached, assets are versioned |
 | Yellow "changes waiting" badge stays | Phone has no route to the Pi. Changes are kept on the phone and sent when it is back; do not clear Safari data meanwhile |

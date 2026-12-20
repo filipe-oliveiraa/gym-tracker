@@ -46,6 +46,9 @@ Users are plain names from the add-on options, stored as text on rows. Renaming 
 - Network: no auth on port 8099 (tailnet and home LAN). Ingress is protected by HA login.
 - No service worker: it needs HTTPS and the app is served over plain HTTP on the tailnet. Offline tolerance comes from the outbox in `app.js` instead.
 
+## Rest push
+`homeassistant_api: true` gives the add-on `SUPERVISOR_TOKEN`; `POST /api/rest/push` schedules an asyncio task that calls `notify.<service>` through `http://supervisor/core/api/services/notify/...` at the end of the rest (`DELETE` cancels). The page schedules it with `navigator.sendBeacon` on `visibilitychange`/`pagehide` and cancels it when visible again. Pending pushes live in memory: an add-on restart drops them (acceptable for a 2 minute timer).
+
 ## Outbound internet
 The only calls leaving the Pi go to Open Food Facts (`world.openfoodfacts.org` for barcodes, `pt.openfoodfacts.org` for search), with a `GymTracker/<version>` User-Agent and an 8 s timeout, and only when someone scans an unknown barcode or taps "Search online". Results are cached in `foods`; everything else works offline. URLs can be overridden with `OFF_PRODUCT_URL` / `OFF_SEARCH_URL`.
 

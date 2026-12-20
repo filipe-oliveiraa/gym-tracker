@@ -3,7 +3,7 @@
 What the app does today, from the user's side. Keep this in sync with every release.
 
 ## Access
-- Over Tailscale with HTTPS at `https://gym.<tailnet>.ts.net` once the add-on has a Tailscale key (runbook), otherwise `http://<pi>:8099`. Home shows a link to the secure address when you open the plain one.
+- Over Tailscale with HTTPS at `https://gym.<tailnet>.ts.net` once the add-on has a Tailscale key (runbook), otherwise `http://<pi>:8099`. When HTTPS exists, the plain address forwards to it automatically (not inside the HA panel).
 
 ## People
 - Profiles from the add-on option `users` (default Filipe, Sofia). Each person only sees their own workouts, routines and records. Exercises are shared.
@@ -16,6 +16,7 @@ What the app does today, from the user's side. Keep this in sync with every rele
 - Tap the circle to complete a set. That starts the rest timer and checks for records. Sets that are never ticked are dropped when the workout is finished.
 - The next set to do has a blue ring. After a tick the page scrolls to it when it is in the next exercise or off screen. When every set is ticked, Finish pulses.
 - Changing a set's weight or reps also changes the later unticked sets that still had the old value (80 to 82.5 on set 1 moves sets 2 and 3). Sets you already changed keep their value.
+- Rest over while the phone is locked or you are in another app: a Home Assistant notification ("Rest over. Next: Bench Press, set 2, 82.5 × 8"), time-sensitive so it breaks through Focus. Coming back to the app cancels it.
 - Rest timer: starts on every tick, shows what comes next ("Next: Bench Press, set 2, 82.5 × 8"), plus/minus 15 s, skip, beeps when it ends (and vibrates where the browser allows), survives reloads. Its length per exercise is the routine's value (default 120 s) until you adjust it with plus/minus 15: the app then remembers your length for that exercise on that phone.
 - Screen stays on while a workout is open (Safari 16.4+).
 - Plate calculator on barbell exercises: plates per side for the weight of the next set, 20/15/10 kg bar, plates 25 to 1.25 kg.
@@ -44,18 +45,21 @@ Change both settings on the exercise page ("How it is logged"); they apply to pa
 - Named templates with exercises, sets, reps and rest. Starting one creates the sets, pre-filled from last time (or the target reps the first time).
 
 ## Data
-- "Download my data (CSV)" on Home: every completed set of the current person.
+- Home: "Download workouts (CSV)" and "Download food (CSV)". `export.json` includes foods, food logs and goals.
 - Bulk export and import through the API (`docs/api.md`), used to bring in old history and for analysis by Claude. Imported workouts are marked "Imported" in History and on the workout page, and every import can be undone as a batch.
 
 ## Food
 A "Food" tab per person, like MyFitnessPal but on the Pi.
 - The day: calories, protein, carbs and fat, each with a bar, the percentage of the goal, what you ate ("67 of 163 g") and what is left ("95 g left", or "over"), then the four meals (breakfast, lunch, snacks, dinner). Arrows move between days.
 - **Scan or add food** picks the meal from the time of day. Each meal also has its own "Add".
-- Finding a food: your foods first (most used, with the last amount you ate), search as you type, "Search online" (Open Food Facts, Portugal first), **Scan** a barcode, or "Create food" from the label (per 100 g or ml, optional sugar, fiber, salt and usual portion).
-- Barcode: on the secure address the camera scans live; on the plain address you take a photo of the barcode and the app reads it. Typing the number also works. Unknown barcodes open "New food" with the barcode filled in, so the next scan finds it.
+- Finding a food: when nothing local matches, a big "Search Open Food Facts for ..." button (the keyboard's Go key does the same); your foods first (most used, with the last amount you ate), search as you type, "Search online" (Open Food Facts, Portugal first), **Scan** a barcode, or "Create food" from the label (per 100 g or ml, optional sugar, fiber, salt and usual portion).
+- Barcode: the camera scans live and reads by itself (secure address). On the plain address the scanner says the camera needs the secure address and links to it; a photo of the barcode and typing the number remain as fallbacks. Unknown barcodes open "New food" with the barcode filled in, so the next scan finds it.
 - Amount: pre-filled with what you ate last time, else the portion on the label, else 100 g. Change it with the chips, the minus/plus buttons (10 g steps, 5 g under 100 g, 25 ml for liquids), the slider or by typing. While you change it, the four bars show where you are now (solid) and what this food adds (light), with "11 + 57 = 69 of 163 g, 94 g left" and the percentage. Bars turn yellow over a macro goal and red over the calorie goal.
 - "Repeat yesterday" on an empty meal copies yesterday's version of that meal.
 - Tap a logged food to change the amount or the meal, or remove it.
+- Each food shows where it comes from (Open Food Facts or your own) and can be edited ("Edit food"). A label check warns when the kcal do not match the macros (protein and carbs 4 kcal/g, fat 9 kcal/g), the classic "banana with 27 kcal" error; the edit form checks it while you type. Edits to Open Food Facts products are never overwritten.
+- Without goals, the Food tab starts with "Set your daily goals to see what is left". Going over a goal is shown as information ("120 kcal over"), with no red and no streaks.
+- Home shows "Food today": kcal against the goal and protein left.
 - Daily goals per person ("Set daily goals"): calories, then macros in grams or as a percentage of the calories (protein and carbs 4 kcal/g, fat 9 kcal/g). The sheet shows each macro in grams and percent and what the macros add up to.
 - Every product looked up or found online is saved on the Pi, so the foods you eat work offline and instantly afterwards.
 

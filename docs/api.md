@@ -9,7 +9,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | Format | JSON in and out, except `/api/export.csv` |
 | Times | ISO 8601. Stored and returned in UTC. Input without a timezone is read as the Pi's local time (Europe/Lisbon) |
 | Units | kg, as the exercise's `weight_mode` says (`total`, or `each` = per dumbbell/side). `weight: 0` means bodyweight. Unilateral exercises (`unilateral: 1`) use `reps` for the left side and `reps_r` for the right |
-| Versioning | `info.version` in the schema (now 1.3.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
+| Versioning | `info.version` in the schema (now 1.4.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
 | Rate limits, pagination | None, except `limit`/`offset` on `GET /api/workouts` |
 
 ## Errors
@@ -26,7 +26,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | Method and path | Does |
 |---|---|
 | `GET /healthz` | `{"ok": true}` when the app and database answer. Used by the container healthcheck |
-| `GET /api/config` | `{"users": [...], "ingress_user": "Sofia" or null}`. Under ingress, the person matched from the HA login |
+| `GET /api/config` | `users`, `ingress_user` (person matched from the HA login under ingress), `https_url` (when the add-on's Tailscale node serves HTTPS), `push_users` (people with a notify service) |
 
 ### Workouts (used by the app)
 | Method and path | Does |
@@ -42,6 +42,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | `POST /api/sets` `{"workout_id", "exercise_id"}` | Adds a set copied from the previous one |
 | `PATCH /api/sets/{id}` `{"weight"?, "reps"?, "reps_r"?, "done"?}` | Updates a set. Idempotent (the app re-sends it after a dropped connection). Returns `{"set", "prs"}` where `prs` lists records beaten: `weight`, `e1rm`, `reps` |
 | `DELETE /api/sets/{id}` | Deletes a set |
+| `POST /api/rest/push` `{"user", "end_ms", "label"}` / `DELETE /api/rest/push?user=` | Schedule or cancel the HA push for the end of a rest (one per person; `scheduled: false` without a notify service in the add-on options) |
 
 ### Exercises
 | Method and path | Does |
@@ -64,6 +65,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 |---|---|
 | `GET /api/summary?user=` | Workouts in the last 7 days, total, last 12 weeks, records of the last 30 days |
 | `GET /api/export.csv?user=` | Every completed set as CSV (`reps_right` filled for unilateral sets) |
+| `GET /api/export/food.csv?user=` | Every logged food: day, meal, name, brand, grams, kcal and macros, barcode |
 
 ### Nutrition
 | Method and path | Does |
@@ -83,7 +85,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 ### Data (stable, for scripts and agents)
 | Method and path | Does |
 |---|---|
-| `GET /api/export.json?user=&since=` | Finished workouts (completed sets only, oldest first), routines and the catalogue. Both filters optional |
+| `GET /api/export.json?user=&since=` | Finished workouts (completed sets only, oldest first), routines, the exercise catalogue, and nutrition: `food_logs`, the `foods` they use, `nutrition_goals`. Both filters optional |
 | `POST /api/import` | Creates finished workouts in bulk. **Dry run unless `"dry_run": false`** |
 | `GET /api/import/batches` | Imports done so far, with counts, people and date range |
 | `POST /api/import/undo` `{"batch", "dry_run"?}` | Removes one batch. **Dry run unless `"dry_run": false`** |

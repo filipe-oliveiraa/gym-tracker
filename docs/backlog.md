@@ -1,13 +1,15 @@
 # Backlog
 
 ## Next
+- Warm-up sets (excluded from records and volume), supersets, per-set notes.
+- Soft outlier warning when a weight is far above your best (no dialog).
 - Import Filipe's old notes as history (needs the notes; write a one-off parser and import through the API).
 - Warm-up sets: mark a set as warm-up so it never counts for records or volume.
 - Supersets: group two exercises and alternate, with one rest timer.
 - Edit or archive exercises (rename, change muscle, hide unused seeds).
 
 ## Later
-- Nutrition: include foods and food logs in `export.json` and the bulk import; weekly averages; INSA food composition table as generic foods (check reuse terms); recipes made of several foods.
+- Nutrition: bulk import of food history; weekly averages; INSA food composition table as generic foods (check reuse terms); recipes made of several foods.
 - Live barcode scanning on iOS without HTTPS is impossible; keep the photo path.
 - In-app restore from `gym-snapshot.db` (today it needs host access).
 - HTTPS via Tailscale Serve, then a service worker for full offline use and faster cold start.
@@ -17,6 +19,7 @@
 - Reorder exercises inside a workout.
 
 ## Done
+- Rest push through HA; HTTPS as default address; label check and edit food; food exports; no red over goals.
 - Food tracking: Open Food Facts barcodes and search, hand-made foods, meals, goals, repeat yesterday.
 - HTTPS through the add-on's own Tailscale node.
 - Per dumbbell/side weights and unilateral exercises with left/right reps.
