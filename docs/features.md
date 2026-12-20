@@ -17,9 +17,17 @@ What the app does today, from the user's side. Keep this in sync with every rele
 - Workout notes at the bottom. Name is editable at the top.
 - No connection: ticks and edits of sets are kept on the phone and re-sent automatically (every 10 s and when the network returns). A yellow badge shows how many are waiting. Finishing waits until they are sent.
 
+## Weight per side and one side at a time
+Every exercise says how its weight is entered, shown under its name in a workout:
+- **Total** (default): bar and plates, machine stack. Bench press 80 = 80 kg on the bar.
+- **Per dumbbell or per side**: dumbbell curl 12 = two 12 kg dumbbells. Seeded dumbbell exercises use this. Volume counts it twice.
+- **One side at a time** (unilateral): Bulgarian split squat, lunge, one-arm row, single-leg press, step-up... Each set has **Left** and **Right** reps; both are pre-filled from last time. The exercise page shows left vs right reps per session, so an imbalance is visible.
+Change both settings on the exercise page ("How it is logged"); they apply to past workouts too and are shared by both people. New exercises ask for them (dumbbell defaults to per dumbbell).
+
 ## Records
 - Loaded exercises: heaviest weight and best estimated 1RM (Epley, `w × (1 + reps/30)`, only up to 12 reps; above that the weight itself counts).
 - Bodyweight sets (0 kg): most reps in a set.
+- Unilateral sets count with the weaker side (10 left and 8 right counts as 8 reps), so a record means both sides got stronger.
 - The first session of an exercise never counts as a record. Records are announced in a yellow banner when the set is ticked, and listed on Home for 30 days.
 
 ## Progress

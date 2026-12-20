@@ -31,7 +31,7 @@ GitHub: filipe-oliveiraa/gym-tracker ── CI ──▶ ghcr.io/filipe-oliveira
 | `tests/e2e.py` | Headless phone browser runs a full workout, including going offline |
 
 ## Data model
-`exercises` (shared) · `routines` + `routine_items` (per user) · `workouts` (per user; `ended_at` null = open) · `workout_exercises` (order and rest per workout) · `sets` (weight, reps, done). Workouts carry `source` (`app` or `import`), `import_batch` and `import_key` (unique per user) since migration 3.
+`exercises` (shared) · `routines` + `routine_items` (per user) · `workouts` (per user; `ended_at` null = open) · `workout_exercises` (order and rest per workout) · `sets` (weight, reps, done). Exercises carry `weight_mode` (`total`/`each`) and `unilateral`; sets carry `reps_r` (right side) since migration 4. Volume = weight × reps, ×2 for `each`, left + right reps for unilateral (`set_volume` in Python, `VOLUME_SQL` in SQL: keep them equal). Workouts carry `source` (`app` or `import`), `import_batch` and `import_key` (unique per user) since migration 3.
 Users are plain names from the add-on options, stored as text on rows. Renaming a person in the options would orphan their rows: don't.
 
 ## Runtime facts

@@ -8,8 +8,8 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | Auth | None. The network is the boundary (see [decisions.md](decisions.md)) |
 | Format | JSON in and out, except `/api/export.csv` |
 | Times | ISO 8601. Stored and returned in UTC. Input without a timezone is read as the Pi's local time (Europe/Lisbon) |
-| Units | kg. `weight: 0` means bodyweight |
-| Versioning | `info.version` in the schema (now 1.1.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
+| Units | kg, as the exercise's `weight_mode` says (`total`, or `each` = per dumbbell/side). `weight: 0` means bodyweight. Unilateral exercises (`unilateral: 1`) use `reps` for the left side and `reps_r` for the right |
+| Versioning | `info.version` in the schema (now 1.2.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
 | Rate limits, pagination | None, except `limit`/`offset` on `GET /api/workouts` |
 
 ## Errors
@@ -40,15 +40,16 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | `POST /api/workouts/{id}/exercises` `{"exercise_id"}` | Adds an exercise with as many sets as last time, pre-filled |
 | `DELETE /api/workouts/{id}/exercises/{exercise_id}` | Removes the exercise and its sets from the workout |
 | `POST /api/sets` `{"workout_id", "exercise_id"}` | Adds a set copied from the previous one |
-| `PATCH /api/sets/{id}` `{"weight"?, "reps"?, "done"?}` | Updates a set. Idempotent (the app re-sends it after a dropped connection). Returns `{"set", "prs"}` where `prs` lists records beaten: `weight`, `e1rm`, `reps` |
+| `PATCH /api/sets/{id}` `{"weight"?, "reps"?, "reps_r"?, "done"?}` | Updates a set. Idempotent (the app re-sends it after a dropped connection). Returns `{"set", "prs"}` where `prs` lists records beaten: `weight`, `e1rm`, `reps` |
 | `DELETE /api/sets/{id}` | Deletes a set |
 
 ### Exercises
 | Method and path | Does |
 |---|---|
 | `GET /api/exercises?user=` | Catalogue (shared), with `last_used` for that person |
-| `POST /api/exercises` `{"name", "muscle"?, "equipment"?}` | Creates one, or returns the existing one with the same name (case-insensitive) |
-| `GET /api/exercises/{id}/stats?user=` | Sessions (top weight, best e1RM, volume, best and total reps) and records |
+| `POST /api/exercises` `{"name", "muscle"?, "equipment"?, "weight_mode"?, "unilateral"?}` | Creates one, or returns the existing one with the same name (case-insensitive) |
+| `PATCH /api/exercises/{id}` `{"name"?, "muscle"?, "equipment"?, "weight_mode"?, "unilateral"?}` | Edits it. 409 if the new name is taken. Affects volume of past sets too |
+| `GET /api/exercises/{id}/stats?user=` | Sessions (top weight, best e1RM, volume, best and total reps, `reps_left`/`reps_right` for unilateral) and records |
 
 ### Routines
 | Method and path | Does |
@@ -62,7 +63,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | Method and path | Does |
 |---|---|
 | `GET /api/summary?user=` | Workouts in the last 7 days, total, last 12 weeks, records of the last 30 days |
-| `GET /api/export.csv?user=` | Every completed set as CSV |
+| `GET /api/export.csv?user=` | Every completed set as CSV (`reps_right` filled for unilateral sets) |
 
 ### Data (stable, for scripts and agents)
 | Method and path | Does |
@@ -74,7 +75,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 
 ## Importing
 Rules:
-- Each workout needs `user`, a stable `key` from the source, `started_at` and at least one exercise with sets (`reps` at least 1). Optional: `duration_min` (default 60), `name`, `notes`, and per exercise `muscle`/`equipment` used only when it has to be created.
+- Each workout needs `user`, a stable `key` from the source, `started_at` and at least one exercise with sets (`reps` at least 1). Optional: `duration_min` (default 60), `name`, `notes`, per set `reps_r` (right side, unilateral), and per exercise `muscle`/`equipment`/`weight_mode`/`unilateral` used only when it has to be created.
 - `(user, key)` already in the database is skipped and listed in `skipped_existing_keys`, never overwritten. Re-running an import is safe.
 - Exercise names match the catalogue case-insensitively. Unknown ones are created and listed in `new_exercises`; use catalogue names (`GET /api/exercises`) where possible so history lines up.
 - The same exercise twice in one workout is merged in order.
