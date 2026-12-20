@@ -26,7 +26,7 @@ GitHub: filipe-oliveiraa/gym-tracker ── CI ──▶ ghcr.io/filipe-oliveira
 | `gym/app/db.py` | Schema, seed exercises, versioned migrations (`PRAGMA user_version`) |
 | `gym/app/backup.py` | Pre-backup checkpoint and snapshot |
 | `gym/app/static/` | The whole frontend: one HTML, one CSS, one JS file, icons, manifest |
-| `gym/app/static/vendor/zxing/` | ZXing 0.21 (npm `@zxing/library`, MIT) for barcodes, loaded only when scanning |
+| `gym/app/static/vendor/zxing-wasm/` | zxing-wasm 3.1 (zxing-cpp in WebAssembly; MIT/Apache-2.0) for barcodes, loaded only when scanning |
 | `gym/app/static/vendor/swagger-ui/` | Swagger UI 5 (vendored from npm `swagger-ui-dist`, Apache-2.0) for `/api/docs` |
 | `tests/test_api.py` | API tests (pytest, TestClient, temp data dir) |
 | `docs/openapi.json`, `tools/gen_openapi.py` | Committed API contract and its generator (a test checks they match) |
@@ -43,6 +43,7 @@ Users are plain names from the add-on options, stored as text on rows. Renaming 
 - Backups: `backup_pre` runs `python -m app.backup` (WAL checkpoint, then `gym-snapshot.db` via the SQLite backup API). `*.db-wal`, `*.db-shm`, `*.tmp` are excluded. If a restored `gym.db` is ever damaged, the same backup also holds `gym-snapshot.db`; copying it over `gym.db` needs access to the add-on's data folder (Advanced SSH with protection mode off, or a small restore option added to the app). Not built yet: see backlog.
 - Container: the Supervisor runs the image as an add-on container (`python:3.12-alpine`, one uvicorn process). The image HEALTHCHECK calls `/healthz` every 60 s; with "Watchdog" on, the Supervisor restarts the add-on when it turns unhealthy. Only `/data` persists; replacing the image keeps it.
 - HTTPS (optional, needs a Tailscale auth key in the add-on options): `run.sh` starts `tailscaled` in userspace mode (no TUN, no extra privileges, state in `/data/tailscale`), logs in as node `gym` with `tag:gym`, and `tailscale serve` proxies `https://gym.<tailnet>.ts.net` (443, Tailscale certificate) to the app. No Funnel. The tailnet policy limits `tag:gym` to members on 443. `/api/config` returns `https_url` and Home links to it when opened over HTTP. Without a key the add-on behaves as before.
+- `lan_access: false` (add-on option): a middleware answers 403 to anything not from loopback (Tailscale serve, healthcheck), the Supervisor network 172.30.32.0/23 (ingress, other add-ons such as Terminal used by Claude's ops) or Tailscale addresses.
 - Network: no auth on port 8099 (tailnet and home LAN). Ingress is protected by HA login.
 - No service worker: it needs HTTPS and the app is served over plain HTTP on the tailnet. Offline tolerance comes from the outbox in `app.js` instead.
 

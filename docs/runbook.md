@@ -25,7 +25,7 @@ Optional, tighter access: tag the node and allow only household members on 443.
 // tests: {"src": "autogroup:member", "accept": ["tag:gym:443"]}, {"src": "tag:ci", "deny": ["tag:gym:443"]}
 ```
 Tagged nodes never expire. Without a tag the node belongs to you: disable its key expiry in the Machines list.
-Optional, tighter network: Add-on > Configuration > Network > clear port 8099 so the app is not on the home LAN at all.
+Optional, tighter network: Add-on > Configuration > `lan_access` off > Save > Restart. The plain port then answers only to the Tailscale HTTPS proxy, HA ingress and the Terminal add-on (Claude's ops); phones and laptops on the home Wi-Fi get "Not available on the home network" and must use the HTTPS address with Tailscale on. Do not clear port 8099 itself: Claude's data access goes through it.
 
 Note: the certificate name (`gym.<tailnet>.ts.net`) is public in Certificate Transparency logs, like every Tailscale HTTPS name. That reveals the name only; nothing is reachable from outside the tailnet.
 
@@ -50,6 +50,8 @@ The Supervisor cannot install an older image directly. Use the backup HA takes b
 | "Can't reach the Pi" in the app | Tailscale on in the phone? `http://100.115.220.48:8123` opens? |
 | HA works, app does not | Add-on > Info: running? Log tab errors? Start it; Watchdog restarts it on crashes |
 | `https://gym...` does not load | Add-on log: Tailscale login failed (new key, step 2) or `serve failed` (HTTPS Certificates off, step 1). The app still works on port 8099 meanwhile (it only forwards once HTTPS answers) |
+| "Not available on the home network" | `lan_access` is off: open `https://gym.<tailnet>.ts.net` with Tailscale on |
+| Scanner does not read | Hold the pack 15 cm away, barcode inside the blue box, good light; curved packs read best with the bars vertical. Type the number as a fallback |
 | Install fails "pull access denied" | The GHCR package is still private (First install, step 2) |
 | Old UI after an update | Pull to refresh; the page itself is never cached, assets are versioned |
 | Yellow "changes waiting" badge stays | Phone has no route to the Pi. Changes are kept on the phone and sent when it is back; do not clear Safari data meanwhile |
