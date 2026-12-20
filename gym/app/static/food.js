@@ -208,6 +208,8 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
            <button class="btn btn-block" data-new style="margin-top:8px">Create "${esc(term)}" yourself</button>`
         : `<p class="muted" style="margin-top:12px">Foods you log show up here, most used first.</p>`);
     };
+    // Explicit search (keyboard Search key, the big button): goes online now and reports errors
+    const searchOnlineNow = () => { onlineDone.add(term); return find(true); };
     const findOnline = async () => {
       const t0 = term;
       if (!t0 || onlineDone.has(t0)) return;
@@ -221,7 +223,7 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
         <div class="spread"><h1 style="margin:0">${mealName}</h1><button class="btn-link" data-x>Close</button></div>
         <form class="row" id="fform" style="margin-top:12px" action="#" novalidate><button type="button" class="btn btn-primary" data-scan style="flex:none">Scan</button>
           <input id="fq" type="search" enterkeyhint="search" placeholder="Search foods" autocomplete="off" autocorrect="off" value="${esc(term)}"></form>
-        <div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn btn-sm" data-online>Search online</button><button class="btn btn-sm" data-new>Create food</button><button class="btn btn-sm" data-recipe>New recipe</button></div>
+        <div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn btn-sm" data-new>Create food</button><button class="btn btn-sm" data-recipe>New recipe</button></div>
         <div id="fl" class="list" style="margin-top:8px"></div>`;
       let t;
       let tOnline;
@@ -237,7 +239,7 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
         ev.preventDefault();
         term = $("#fq", body).value.trim();
         $("#fq", body).blur();
-        if (term) body.querySelector("[data-online]")?.click();
+        if (term) searchOnlineNow();
       };
       Promise.all([api(`nutrition/suggestions?user=${U()}&meal=${meal}&day=${day}`), api(`foods/favorites?user=${U()}`)])
         .then(([u, fv]) => { usual = u; favs = fv; if (!term) find(false); }).catch(() => {});
@@ -245,7 +247,7 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
     };
     const amount = (f, g0 = null) => {
       let g = g0 || f.usual_grams || f.last_grams || f.serving_g || 100;
-      const chips = [...new Set([f.serving_g, f.last_grams, 100].filter(Boolean))];
+      const chips = [...new Set([f.serving_g, f.last_grams, 100].filter(Boolean))].sort((a, b) => a - b);
       const step = f.unit === "ml" ? 25 : g >= 100 ? 10 : 5;
       const max = Math.max(500, (f.serving_g || 0) * 3, g * 2);
       // Live update without re-rendering, so the keyboard and the slider keep focus
@@ -261,8 +263,8 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
           <div class="spread"><button class="btn-link" data-back>Back</button><button class="btn-link" data-x>Close</button></div>
           <h1 style="margin:4px 0 2px">${esc(f.name)}</h1>
           <p class="muted small">${f.brand ? `${esc(f.brand)}, ` : ""}per 100 ${f.unit}: ${r0(f.kcal)} kcal, <span class="mp">P</span> ${num(f.protein)} <span class="mc">C</span> ${num(f.carbs)} <span class="mf">F</span> ${num(f.fat)}</p>
-          <div class="row small" style="margin:-4px 0 8px;flex-wrap:wrap">${sourceBadge(f)}<button class="btn-link" data-edit style="min-height:0;padding:4px 0">${f.source === "recipe" ? "Edit recipe" : "Edit food"}</button>
-            <button class="btn-link" data-fav style="min-height:0;padding:4px 0">${f.favorite ? `★ ${f.category ? esc(f.category) : "Favourite"}` : "☆ Add to favourites"}</button></div>
+          <div class="row small" style="margin:-4px 0 8px;flex-wrap:wrap">${sourceBadge(f)}<button class="btn-link" data-edit>${f.source === "recipe" ? "Edit recipe" : "Edit food"}</button>
+            <button class="btn-link" data-fav>${f.favorite ? `★ ${f.category ? esc(f.category) : "Favourite"}` : "☆ Add to favourites"}</button></div>
           ${labelCheck(f) ? `<p class="small warn">Label check: the macros add up to ${labelCheck(f)} kcal per 100 ${f.unit}, not ${r0(f.kcal)}. If the label says otherwise, tap Edit food.</p>` : ""}
           <div class="row" style="flex-wrap:wrap">${chips.map((c) => `<button class="btn btn-sm" data-g="${c}">${c === f.serving_g && f.serving_label ? esc(f.serving_label) : `${num(c)} ${f.unit}`}</button>`).join("")}</div>
           <div class="stepper">
@@ -462,9 +464,7 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
       if (b.hasAttribute("data-online")) {
         if (!term) return toast("Type what to search first");
         b.disabled = true; b.textContent = "Searching...";
-        onlineDone.add(term);
-        await find(true);
-        b.disabled = false; b.textContent = "Search online";
+        await searchOnlineNow();
         return;
       }
       if (b.hasAttribute("data-new")) return create();
@@ -536,6 +536,7 @@ async function viewFoodWeek(endArg) {
 }
 
 async function viewFood(dayArg) {
+  const openGoals = dayArg === "goals";  // #/food/goals (from Me) opens the goals sheet straight away
   const day = dayArg && /^\d{4}-\d{2}-\d{2}$/.test(dayArg) ? dayArg : isoDay(new Date());
   const [d, prev] = await Promise.all([
     api(`nutrition/day?user=${U()}&day=${day}`), api(`nutrition/day?user=${U()}&day=${shiftDay(day, -1)}`),
@@ -563,6 +564,7 @@ async function viewFood(dayArg) {
     <button class="btn btn-block" data-goals style="margin-top:28px">${g.kcal ? "Edit goals" : "Set daily goals"}</button>
     <p class="small muted" style="margin-top:16px">Product data from Open Food Facts (ODbL).</p>`;
   const reload = () => route();
+  if (openGoals) setTimeout(() => view.querySelector("[data-goals]")?.click(), 0);  // after the handler below is set
   view.onclick = async (ev) => {
     const b = ev.target.closest("button");
     if (!b) return;

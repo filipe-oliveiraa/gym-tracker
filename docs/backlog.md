@@ -30,3 +30,8 @@
 - 0.3.0: data API (export, import with dry run, batches, undo), OpenAPI contract.
 - 0.2.0: outbox, bodyweight records, plate calculator, notes, consistent backups, migrations, e2e in CI.
 - 0.1.0: first version.
+
+## From the UX review (docs/ux-review.md)
+- Per-exercise "first set is a ramp set" option instead of "Not now" on the go-up hint.
+- Home: a single "this week" line (workouts, cardio, protein days) once there is enough data.
+- Light mode for daylight.

@@ -847,3 +847,24 @@ def test_search_brand_tags_are_readable():
     assert nutrition.clean_brand("xx:Vizzy") == "Vizzy" and nutrition.clean_brand("Continente") == "Continente"
     hits = nutrition.search_products({"hits": [{"code": "1", "brands": ["xx:pingo-doce", "xx:other"]}, {"code": "2"}]})
     assert hits[0]["brands"] == "Pingo Doce" and hits[1].get("brands") is None
+
+
+
+def test_empty_workout_takes_the_routine_name(client):
+    ids = [ex_id(client, n) for n in ("Bench Press", "Pec Deck", "Lateral Raise")]
+    rid = client.post("/api/routines", json={"user": "Filipe", "name": "Push", "items": [
+        {"exercise_id": i} for i in ids]}).json()["id"]
+
+    def empty_workout(exercises, rename=None):
+        w = client.post("/api/workouts", json={"user": "Filipe"}).json()
+        if rename:
+            client.patch(f"/api/workouts/{w['id']}", json={"name": rename})
+        for e in exercises:
+            w = client.post(f"/api/workouts/{w['id']}/exercises", json={"exercise_id": e}).json()
+        for e in w["exercises"]:
+            client.patch(f"/api/sets/{e['sets'][0]['id']}", json={"weight": 20, "reps": 10, "done": True})
+        return client.patch(f"/api/workouts/{w['id']}", json={"finish": True}).json()
+    done = empty_workout(ids[:2])                                  # 2 of 3: close enough
+    assert done["name"] == "Push" and done["routine_id"] == rid
+    assert empty_workout([ids[0]])["name"].endswith("orkout")      # 1 of 3: not the routine
+    assert empty_workout(ids, rename="Treino com a Sofia")["name"] == "Treino com a Sofia"   # your own name stays

@@ -124,7 +124,30 @@ def patch_workout(wid: int, body: WorkoutPatch):
             # Logged afterwards for a past day: give it a normal length instead of "26 hours"
             end = start + timedelta(minutes=75) if datetime.now(UTC) - start > timedelta(hours=12) else datetime.now(UTC)
             ex("UPDATE workouts SET ended_at = COALESCE(ended_at, ?) WHERE id = ?", (end.isoformat(timespec="seconds"), wid))
+            name_after_routine(wid)
     return workout_full(wid)
+
+
+AUTO_NAMES = ("Workout", "Morning workout", "Afternoon workout", "Evening workout")
+
+
+def name_after_routine(wid):
+    """An empty workout that turned out to be one of your routines takes its name (and link), so History and the
+    rotation see "Push" instead of "Evening workout". Needs most exercises in common both ways (60%)."""
+    w = q1("SELECT user, name, routine_id FROM workouts WHERE id = ?", (wid,))
+    if w["routine_id"] or w["name"] not in AUTO_NAMES:
+        return
+    done = {r["exercise_id"] for r in q("SELECT DISTINCT exercise_id FROM sets WHERE workout_id = ? AND done = 1", (wid,))}
+    best, score = None, 0.0
+    for r in q("SELECT id, name FROM routines WHERE user = ?", (w["user"],)):
+        items = {x["exercise_id"] for x in q("SELECT exercise_id FROM routine_items WHERE routine_id = ?", (r["id"],))}
+        if not items or not done:
+            continue
+        s = len(done & items) / max(len(done), len(items))
+        if s > score:
+            best, score = r, s
+    if best and score >= 0.6:
+        ex("UPDATE workouts SET name = ?, routine_id = ? WHERE id = ?", (best["name"], best["id"], wid))
 
 
 @router.delete("/api/workouts/{wid}", tags=["Workouts"])

@@ -55,3 +55,6 @@ The protocol asks for cardio twice a week. Apple Health is not reachable from a 
 
 ## Online food search uses Search-a-licious
 In December 2026 the legacy `/cgi/search.pl` started answering every anonymous request with 503 and a "Page accessible to users with an Open Food Facts account" page (checked from the Pi). Open Food Facts points full-text search to Search-a-licious (`search.openfoodfacts.org/search`), which answered in about 0.2 s. It has no country filter in its index, so products with the Portuguese barcode prefix 560 get a small bonus in our ranking instead. Barcode lookups still use the product API v2, which is unaffected.
+
+## Accessibility floor in the e2e test
+A UX review (docs/ux-review.md) found 43 text colours below WCAG AA and 75 controls under 44 px, mostly from two tokens (blue and red used as text) and a 36 px small-button size. Fixing the tokens fixed most of it. To keep it that way, `tests/e2e.py` measures the main screens with `tests/ux_audit.js` and fails on targets under 24 px, text under AA contrast, text under 12 px, sideways scroll or unnamed controls. Colour fills (blue, red, green) stay as they were; `--blue-text` and `--red-text` exist for text on dark surfaces.

@@ -68,7 +68,7 @@ async function viewHome() {
       <span class="${cardio.this_week >= cardio.goal_per_week ? "ok-text" : "muted"}">${cardio.this_week} of ${cardio.goal_per_week}${cardio.this_week >= cardio.goal_per_week ? " ✓" : ""}</span></a>` : ""}
     ${food ? `<h2 class="spread"><span>Food today</span><a class="btn-link small" href="#/food">Open</a></h2>
       <a href="#/food" class="home-macros" aria-label="Food today">${macroMini(food.totals, food.goals || {})}</a>` : ""}
-    <h2>This week</h2>
+    <h2>Consistency</h2>
     <div class="figures"><div class="figure"><b>${sum.week}</b><span class="small muted">workouts in the last 7 days</span></div>
       <div class="figure"><b>${sum.total}</b><span class="small muted">workouts logged</span></div></div>
     <div class="bars" aria-label="Workouts per week, last 12 weeks">${sum.weeks.map((w, i) =>
@@ -123,7 +123,7 @@ async function viewTrain(dayArg) {
         <div class="item-sub">${c.avg_bpm ? `${c.avg_bpm} bpm average` : "No heart rate"}${c.notes ? `, ${esc(c.notes)}` : ""}</div></div>
         <button class="btn-link" style="flex:none" data-cdel="${c.id}" aria-label="Remove ${esc(c.kind)} ${c.minutes} min">Remove</button></div>`).join("")}</div>` : ""}
     <button class="btn btn-block" data-cardio style="margin-top:10px">Log cardio${isToday ? "" : " on this day"}</button>
-    <div class="row" style="margin-top:22px"><a class="btn-link" href="#/routines">Edit routines</a><a class="btn-link" href="#/routine/new">New routine</a></div>`;
+    <div class="row" style="margin-top:22px;gap:24px"><a class="btn-link" href="#/routines">Edit routines</a><a class="btn-link" href="#/routine/new">New routine</a></div>`;
   view.onclick = (ev) => {
     const b = ev.target.closest("button");
     if (!b) return;
@@ -195,7 +195,7 @@ function viewMe() {
     <div class="spread"><h1>${esc(S.user)}</h1><button class="btn-link" data-switch>Switch person</button></div>
     ${secureHint()}
     <div class="list" style="margin-top:10px">
-      <a class="item" href="#/food"><div class="item-title">Daily food goals</div><div class="item-sub">Set them at the bottom of Food</div></a>
+      <a class="item" href="#/food/goals"><div class="item-title">Daily food goals</div><div class="item-sub">Calories, protein, carbs and fat</div></a>
       <a class="item" href="#/routines"><div class="item-title">Routines</div><div class="item-sub">Edit, reorder, plan RIR per set</div></a>
       <a class="item" href="#/progress/exercises"><div class="item-title">Exercises and machines</div><div class="item-sub">How weight is logged, machines, records</div></a>
       <a class="item" href="api/export.csv?user=${U()}" download><div class="item-title">Download workouts (CSV)</div></a>
@@ -236,14 +236,16 @@ async function viewWorkout(id) {
     sec.classList.toggle("folded", isFolded(e));
   };
   // Double progression: sets that reached the top of the range last time, not raised yet
-  const pendingUp = (e) => (e.progress || []).filter((p) => { const s = e.sets.find((x) => x.id === p.set_id); return s && !s.done && s.weight === p.from; });
+  const hiddenUp = new Set();
+  const pendingUp = (e) => (hiddenUp.has(e.exercise_id) ? [] : e.progress || []).filter((p) => { const s = e.sets.find((x) => x.id === p.set_id); return s && !s.done && s.weight === p.from; });
   const upHint = (e) => {
     const up = pendingUp(e);
     if (!up.length) return "";
     const nums = up.map((p) => e.sets.filter((x) => x.kind === "normal" && x.position <= p.position).length);
     return `<div class="up-hint"><div><b>↑ Go up${up.length === e.sets.filter((x) => x.kind === "normal").length ? "" : ` on set${nums.length > 1 ? "s" : ""} ${nums.join(", ")}`}</b>
       <div class="small">Last time you hit ${e.rep_max} reps at the planned RIR. ${load(up[0].from)} to ${load(up[0].to)} kg, aim for ${e.rep_min}+ reps.</div></div>
-      <button class="btn btn-sm btn-primary" data-goup="${e.exercise_id}">Apply</button></div>`;
+      <div class="up-actions"><button class="btn btn-sm btn-primary" data-goup="${e.exercise_id}">Apply</button>
+        <button class="btn-link" data-noup="${e.exercise_id}">Not now</button></div></div>`;
   };
   const render = () => {
     view.innerHTML = `
@@ -267,7 +269,7 @@ async function viewWorkout(id) {
             `<button data-variant="${esc(v)}" role="radio" aria-checked="${v === e.variant}" class="${v === e.variant ? "on" : ""}">${esc(v)}</button>`).join("")}</div>` : ""}
           ${loadHint(e) || e.rep_max ? `<div class="ex-last">${[loadHint(e), e.rep_max ? `${e.rep_min} to ${e.rep_max} reps` : ""].filter(Boolean).join(", ")}</div>` : ""}
           ${upHint(e)}
-          <div class="ex-last">${e.previous.length ? `Last time ${setsText(e.previous)}` : "First time logging this one"}</div>
+          ${!e.previous.length ? `<div class="ex-last">First time logging this one</div>` : e.unilateral ? `<div class="ex-last">Last time ${setsText(e.previous)}</div>` : ""}
           ${e.last_note && !e.note ? `<div class="ex-last">Last note: ${esc(e.last_note)}</div>` : ""}
           <table class="sets${e.unilateral ? " uni" : ""}"><thead><tr><th>Set</th>${e.unilateral ? "" : "<th>Last</th>"}<th>kg</th>${e.unilateral ? "<th>Left</th><th>Right</th>" : "<th>Reps</th>"}<th>RIR</th><th><span class="sr">Done</span></th></tr></thead><tbody>
           ${e.sets.map((s, i) => { const label = s.kind === "warmup" ? "W" : s.kind === "drop" ? "↓" : String(++n); return `<tr class="${s.done ? "done" : ""}${s.kind === "warmup" ? " warm" : ""}${s.kind === "drop" ? " drop" : ""}" data-set="${s.id}">
@@ -311,7 +313,7 @@ async function viewWorkout(id) {
     if (n) view.querySelector(`tr[data-set="${n.s.id}"]`)?.classList.add("next");
     return n;
   };
-  const nextLabel = (n) => (n ? `Next: ${n.e.name}, ${n.s.kind === "warmup" ? "warm-up" : n.s.kind === "drop" ? "drop set" : `set ${n.e.sets.slice(0, n.i + 1).filter((x) => x.kind === "normal").length}`}, ${load(n.s.weight)} × ${repsText(n.s)}${n.s.target_rir != null ? `, RIR ${n.s.target_rir}` : ""}` : "All sets done: add an exercise or finish");
+  const nextLabel = (n, cur = null) => (n ? `Next: ${n.e === cur ? "" : `${n.e.name}, `}${n.s.kind === "warmup" ? "warm-up" : n.s.kind === "drop" ? "drop set" : `set ${n.e.sets.slice(0, n.i + 1).filter((x) => x.kind === "normal").length}`}, ${load(n.s.weight)} × ${repsText(n.s)}${n.s.target_rir != null ? `, RIR ${n.s.target_rir}` : ""}` : "All sets done: add an exercise or finish");
   // A workout added afterwards to a past day has no running clock
   const tickClock = () => { const c = $("#clock"); if (!c) return; const m = mins(w.started_at, new Date().toISOString()); c.textContent = m > 720 ? "logged afterwards" : dur(m); };
   clearInterval(clockTimer);
@@ -400,7 +402,7 @@ async function viewWorkout(id) {
           const dropNext = n && n.e === e && n.s.kind === "drop" && n.i === idx + 1;
           if (dropNext) { Rest.stop(); toast(`Drop: ${load(n.s.weight)} kg to failure`); }
           else if (sameRound) { Rest.stop(); toast(`Now ${n.e.name}`); }
-          else Rest.start(Rest.forEx(e.exercise_id, e.rest_s), e.exercise_id, nextLabel(n));
+          else Rest.start(Rest.forEx(e.exercise_id, e.rest_s), e.exercise_id, nextLabel(n, e));
           if (!n) $("[data-finish]")?.classList.add("pulse");
           // Bring the next set into view when it is in another exercise or off screen
           const row = n && view.querySelector(`tr[data-set="${n.s.id}"]`);
@@ -426,6 +428,7 @@ async function viewWorkout(id) {
         }
         return;
       }
+      if (b.dataset.noup) { hiddenUp.add(Number(b.dataset.noup)); return render(); }
       if (b.dataset.goup) {
         const e = w.exercises.find((x) => x.exercise_id == b.dataset.goup);
         b.disabled = true;
@@ -505,7 +508,7 @@ async function viewWorkout(id) {
             ${nextEx ? `<button class="pick" data-a="ss">${paired ? "Unlink superset" : `Superset with ${esc(nextEx.name)}`}<div class="item-sub">${paired ? "Back to normal sets and rests" : "One set of each, then rest"}</div></button>` : ""}
             ${e.sets.length > 1 ? `<button class="pick" data-a="rmset">Remove last set</button>` : ""}
             <button class="pick" data-a="history">History and records</button>
-            <button class="pick" data-a="rmex" style="color:var(--red)">Remove from this workout</button>
+            <button class="pick" data-a="rmex" style="color:var(--red-text)">Remove from this workout</button>
           </div>`);
         sh.onclick = (e2) => { if (e2.target === sh) closeSheet(); };
         sh.querySelector(".sheet-body").onclick = async (e2) => {

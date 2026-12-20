@@ -18,6 +18,11 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# Measures the current screen: touch targets (WCAG 2.5.8 minimum 24 px, Apple 44 pt), text contrast (WCAG AA),
+# text under 12 px, sideways overflow and controls without a name. Same checks as docs/ux-review.md.
+AUDIT_JS = (Path(__file__).parent / "ux_audit.js").read_text()
+
+
 
 def free_port():
     with socket.socket() as s:
@@ -119,7 +124,7 @@ def main():
             expect(page.locator("tr.next")).to_have_count(1)
             page.get_by_label("Set 1 done").click()
             expect(page.locator("#rest")).to_be_visible()
-            expect(page.locator("#rest-next")).to_contain_text("Next: Bench Press, set 2, 62.5 × 5")
+            expect(page.locator("#rest-next")).to_contain_text("Next: set 2, 62.5 × 5")   # same exercise: no name, so it fits
             expect(page.locator("tr.done")).to_have_count(1)
             page.locator("#rest").get_by_role("button", name="15 seconds more").click()
             assert page.evaluate("localStorage.getItem('gym.rest.1')") == "135"   # remembered for this exercise
@@ -365,6 +370,13 @@ def main():
             expect(page.locator("#view")).to_contain_text("Daily average")
             expect(page.locator("#view")).to_contain_text("1 logged day")
             shot("food-week")
+            # Accessibility floor on the main screens: nothing under 24 px, readable contrast, no sideways scroll
+            for route_ in ("#/", "#/train", "#/food", "#/foodweek", "#/progress", "#/progress/exercises", "#/routines", "#/me"):
+                page.goto(base + route_)
+                page.wait_for_timeout(400)
+                found = page.evaluate(AUDIT_JS)
+                problems = {k: v for k, v in found.items() if k in ("tiny", "contrast", "font", "overflow", "unnamed") and v}
+                assert not problems, f"{route_}: {problems}"
             assert not errors, errors
             browser.close()
         live_scan_check(port, data, args.chrome)

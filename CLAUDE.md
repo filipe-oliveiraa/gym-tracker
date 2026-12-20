@@ -31,7 +31,7 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 - Open Food Facts allows 10 searches/minute per IP. The food search calls it by itself only after a typing pause, once per term, and the server enforces a budget of 8/minute plus a 1 h cache per term (`off_allowed`, `_off_cache`): never bypass them, never call it in loops. Tests use the `off` fixture that replaces `nutrition.off_get_json`; never hit the network in tests.
 - Every set write must be safe to repeat (the outbox re-sends PATCHes): keep set updates idempotent.
 - Touch targets at least 44 px; inputs use `inputmode` for numeric keypads; accept "," as decimal separator.
-- Colours only from the tokens in `style.css` (plate colours: blue act, green done, yellow record, red destructive).
+- Colours only from the tokens in `style.css` (plate colours: blue act, green done, yellow record, red destructive). Text on dark surfaces uses `--blue-text` / `--red-text`, never `--blue` / `--red` (contrast). The e2e accessibility floor fails otherwise.
 - Never commit data files (`*.db`), screenshots with real data, or tokens.
 - Do not add auth, accounts or cloud services without asking: the network boundary is Tailscale + HA login (ingress).
 - Keep `gym/config.yaml` minimal: the add-on linter rejects keys that only restate defaults and obsolete ones (`watchdog`: the image HEALTHCHECK is used instead).

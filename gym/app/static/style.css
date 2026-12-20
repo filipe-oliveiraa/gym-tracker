@@ -3,10 +3,12 @@
    yellow 15 kg = record, red 25 kg = destructive). System rounded face, no web fonts: instant load. */
 :root {
   --iron: #1b222c; --steel: #242d3a; --rubber: #2f3a49; --seam: #3a4658;
-  --chalk: #edebe6; --dust: #8c97a8;
+  --chalk: #edebe6; --dust: #9aa5b5;  /* dust: 4.6:1 on rubber, 6:1 on iron (WCAG AA) */
   --blue: #2e6fd8; --green: #2ba84a; --yellow: #f2c230; --red: #d93a3a;
+  /* the same colours as text on the dark surfaces: blue and red fills are too dark for 4.5:1 text */
+  --blue-text: #6ea8ff; --red-text: #ff7a7a;
   /* macros, as in most nutrition apps: protein orange, carbs cyan, fat purple; calories keep blue */
-  --protein: #f0a03c; --carbs: #2ec4d6; --fat: #9d6bf2;
+  --protein: #f0a03c; --carbs: #2ec4d6; --fat: #ad85f5;
   --font: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
   --tap: 44px;
@@ -32,12 +34,13 @@ button, .btn { font: inherit; font-weight: 600; border: 0; border-radius: 12px; 
 button:active { transform: scale(.97); }
 button:disabled { opacity: .5; }
 .btn-primary { background: var(--blue); color: #fff; }
-.btn-ok { background: var(--green); color: #fff; }
-.btn-danger { background: transparent; color: var(--red); }
+.btn-ok { background: var(--green); color: var(--iron); }  /* dark on green: 6:1; white was 3:1 */
+.btn-danger { background: transparent; color: var(--red-text); }
 .btn-block { width: 100%; }
 .btn-big { min-height: 60px; font-size: 19px; border-radius: 16px; }
-.btn-sm { min-height: 36px; padding: 6px 12px; font-size: 15px; }
-.btn-link { background: transparent; color: var(--blue); padding: 8px 0; min-height: var(--tap); }
+.btn-sm { min-height: var(--tap); padding: 6px 14px; font-size: 15px; }
+.btn-link { background: transparent; color: var(--blue-text); padding: 8px 0; min-height: var(--tap); min-width: var(--tap); justify-content: center; }
+a.btn-link { display: inline-flex; align-items: center; }
 
 input, select { font: inherit; color: var(--chalk); background: var(--rubber); border: 0; border-radius: 10px;
   padding: 10px 12px; width: 100%; min-height: var(--tap); }
@@ -73,16 +76,16 @@ label.field input { margin-top: 4px; }
 /* workout */
 .wo-head { position: sticky; top: 0; z-index: 5; background: var(--iron); margin: 0 -18px; padding: calc(var(--safe-t) + 10px) 18px 10px;
   border-bottom: 1px solid var(--seam); }
-.wo-title { font-size: 22px; font-weight: 800; background: transparent; padding: 0; min-height: 0; border-radius: 0; }
+.wo-title { font-size: 22px; font-weight: 800; background: transparent; padding: 0; min-height: var(--tap); border-radius: 0; }
 .ex { padding: 18px 0 10px; border-bottom: 1px solid var(--seam); }
-.ex-name { font-weight: 800; font-size: 20px; color: var(--chalk); }
+.ex-name { font-weight: 800; font-size: 20px; color: var(--chalk); display: inline-flex; align-items: center; min-height: var(--tap); }
 .ex-last { color: var(--dust); font-size: 15px; margin-top: 2px; }
 .sets { width: 100%; border-collapse: separate; border-spacing: 0 6px; margin-top: 6px; }
 .sets th { font-size: 13px; color: var(--dust); font-weight: 600; text-align: center; padding: 0 4px; }
 .sets td { text-align: center; padding: 0 3px; transition: background-color .15s; }
 .sets td.n { width: 30px; color: var(--dust); font-weight: 700; }
-.sets td.prev { color: var(--dust); font-size: 15px; white-space: nowrap; }
-.sets td.prev button { background: transparent; color: var(--dust); min-height: var(--tap); padding: 0 4px; font-weight: 500; }
+.sets td.prev { color: var(--dust); font-size: 14px; white-space: nowrap; }
+.sets td.prev button { background: transparent; color: var(--dust); min-height: var(--tap); padding: 0 2px; font-weight: 500; }
 .sets td.in { width: 78px; }
 .sets input { text-align: center; font-size: 20px; font-weight: 700; padding: 8px 2px; }
 .sets tr.done td.in input { background: transparent; color: var(--green); }
@@ -132,7 +135,7 @@ tr.done .plate { background: var(--green); border-color: var(--green); color: #f
 .chart .dot { fill: var(--blue); }
 .axis { display: flex; justify-content: space-between; color: var(--dust); font-size: 13px; }
 .seg { display: flex; background: var(--rubber); border-radius: 12px; padding: 3px; }
-.seg button { flex: 1; min-height: 36px; font-size: 15px; background: transparent; color: var(--dust); border-radius: 9px; }
+.seg button { flex: 1; min-height: var(--tap); font-size: 15px; background: transparent; color: var(--dust); border-radius: 9px; }
 .seg button.on { background: var(--steel); color: var(--chalk); }
 .seg-sm { margin: 6px 0 4px; }
 .seg-sm button { min-height: 44px; font-size: 14px; }
@@ -182,31 +185,31 @@ textarea { font: inherit; color: var(--chalk); background: var(--rubber); border
 .stepper { display: flex; align-items: flex-end; gap: 8px; margin-top: 12px; }
 .stepper .btn { min-width: 56px; min-height: 48px; font-size: 24px; }
 .stepper input { text-align: center; font-size: 22px; font-weight: 800; }
-input[type="range"] { width: 100%; margin: 14px 0 4px; accent-color: var(--blue); min-height: 0; padding: 0; background: transparent; }
+input[type="range"] { width: 100%; margin: 4px 0; accent-color: var(--blue); min-height: var(--tap); padding: 0; background: transparent; }
 h2.spread { display: flex; }
 .cam { width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 12px; margin-top: 12px; object-fit: cover; }
 label.btn { cursor: pointer; }
 .warn { color: var(--yellow); margin: 0 0 8px; }
-.goal-cta { border: 1px dashed var(--blue); background: transparent; color: var(--blue); }
+.goal-cta { border: 1px dashed var(--blue); background: transparent; color: var(--blue-text); }
 details summary { cursor: pointer; padding: 8px 0; }
 /* set number doubles as the warm-up toggle */
 .setno { background: transparent; color: var(--dust); font-weight: 700; min-width: 30px; min-height: var(--tap); padding: 0; }
 .sets tr.warm .setno { color: var(--yellow); }
 .sets tr.warm td.in input { color: var(--dust); }
 .ex-note { background: transparent; border: 0; border-bottom: 1px dashed var(--seam); border-radius: 0; padding: 6px 0;
-  min-height: 36px; font-size: 15px; color: var(--chalk); margin-top: 4px; }
+  min-height: var(--tap); font-size: 15px; color: var(--chalk); margin-top: 4px; }
 /* superset: exercises joined by a blue rail */
 .ex.ss { border-left: 3px solid var(--blue); padding-left: 12px; margin-left: -15px; }
 .ex.ss-joined { border-bottom-color: transparent; padding-bottom: 0; }
-.ss-label { color: var(--blue); font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+.ss-label { color: var(--blue-text); font-size: 13px; font-weight: 700; margin-bottom: 4px; }
 /* RIR cell and picker */
-.sets td.rir { width: 40px; }
-.sets td.rir button { background: transparent; color: var(--dust); min-width: 36px; min-height: var(--tap); padding: 0; font-weight: 600; }
+.sets td.rir { width: 44px; }
+.sets td.rir button { background: transparent; color: var(--dust); min-width: var(--tap); min-height: var(--tap); padding: 0; font-weight: 600; }
 .sets td.rir button.set { color: var(--chalk); font-weight: 800; }
 .rir-pick { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .rir-pick .btn { padding: 0; min-height: 48px; font-size: 18px; }
 /* drop sets hang under the set they continue */
-.sets tr.drop td.n .setno { color: var(--blue); font-size: 18px; display: inline-flex; align-items: center; justify-content: center; }
+.sets tr.drop td.n .setno { color: var(--blue-text); font-size: 18px; display: inline-flex; align-items: center; justify-content: center; }
 .sets tr.drop td.in input { font-size: 17px; }
 /* scanner: aiming box over the live camera */
 .cam-wrap { position: relative; margin-top: 12px; }
@@ -218,7 +221,7 @@ details summary { cursor: pointer; padding: 8px 0; }
 .next-card { border: 1px solid var(--seam); border-radius: 16px; padding: 16px; }
 .home-macros { display: block; color: inherit; }
 .item.is-next { border-left: 3px solid var(--blue); padding-left: 12px; }
-.seg a { flex: 1; min-height: 36px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--dust); border-radius: 9px; text-decoration: none; }
+.seg a { flex: 1; min-height: var(--tap); display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--dust); border-radius: 9px; text-decoration: none; }
 .seg a.on { background: var(--steel); color: var(--chalk); }
 
 .food-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--seam); }
@@ -267,3 +270,8 @@ section.ex.folded .ex-name { color: var(--dust); }
 .up-hint b { color: var(--green); }
 .up-hint .small { color: var(--dust); }
 .ok-text { color: var(--green); font-weight: 700; }
+.up-actions { display: flex; flex-direction: column; align-items: center; flex: none; }
+.up-actions .btn-link { font-size: 14px; }
+.chips-row .btn-sm { min-width: var(--tap); justify-content: center; }
+.sets td.in:has(input[data-f="weight"]) { width: 86px; }  /* "16.25" fits; reps never need more than 3 digits */
+@media (max-width: 380px) { .sets input { font-size: 17px; padding: 8px 0; } .sets td.prev { font-size: 13px; } }
