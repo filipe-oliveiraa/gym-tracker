@@ -30,7 +30,7 @@ jobs:
       - name: Lint Python
         run: ruff check gym tests tools
       - name: Check JavaScript syntax
-        run: node --check gym/app/static/app.js
+        run: for f in gym/app/static/*.js; do node --check "$f" || exit 1; done
       - name: Tests
         run: pytest -q
       - name: Commit messages follow Conventional Commits (warning only)

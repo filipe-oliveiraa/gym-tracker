@@ -11,12 +11,12 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 
 ## 2. Procedure: change something
 1. Read the relevant doc and code. Ask Filipe only if intent is unclear; otherwise act.
-2. Edit. Keep the frontend vanilla (no framework, CDN or build step) and URLs relative (ingress serves the app under a sub-path).
-3. API change: add or update a test in `tests/test_api.py`, give new endpoints a tag, summary and response model, run `python tools/gen_openapi.py` and commit `docs/openapi.json` (a test fails otherwise), bump `API_VERSION` in `main.py` (minor additive, major breaking) and update `docs/api.md`. UI flow change: update `tests/e2e.py` if the main workout flow is affected.
+2. Edit. Code map: `docs/architecture.md` "Pieces" and "Code layout rules" (backend: `main.py` wires routers, one module per area, shared logic in `training.py`/`core.py`; frontend: `core.js`, `train.js`, `food.js`, `app.js`, loaded in that order). Keep the frontend vanilla (no framework, CDN or build step) and URLs relative (ingress serves the app under a sub-path).
+3. API change: add or update a test in `tests/test_api.py`, give new endpoints a tag, summary and response model, run `python tools/gen_openapi.py` and commit `docs/openapi.json` (a test fails otherwise), bump `API_VERSION` in `core.py` (minor additive, major breaking) and update `docs/api.md`. UI flow change: update `tests/e2e.py` if the main workout flow is affected.
 4. Schema change: append a `(version, sql)` to `MIGRATIONS` in `gym/app/db.py`. Additive only (new tables, columns with defaults, indexes). Never rewrite or drop data. Test it with a DB created by the previous version.
 5. Run all checks:
    ```
-   ruff check gym tests tools && node --check gym/app/static/app.js && pytest -q && python tests/e2e.py
+   ruff check gym tests tools && for f in gym/app/static/*.js; do node --check $f; done && pytest -q && python tests/e2e.py
    ```
    (In the cloud session add `--chrome /usr/bin/google-chrome` to e2e if Playwright's browser is missing.)
 6. Look at the result: run the app (`cd gym && DATA_DIR=/tmp/gym python -m uvicorn app.main:app --port 8099`) and screenshot it at 390x844 (`tests/e2e.py --shots DIR` does it). Check the screenshots, do not ship blind.
@@ -28,7 +28,7 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 ## 3. Rules
 - Bulk writes (import, undo, anything new of that kind): dry run by default, snapshot before writing, marked with a source/batch, undoable. To touch real data use the HA ops `gym()` helper (`docs/api.md`), dry run first and show Filipe the summary before writing.
 - The per-set loop (see the set, tick, rest, next set) must stay one tap with pre-filled values. Never add a dialog, confirmation or extra field to it; `tests/e2e.py` covers it.
-- Open Food Facts allows 10 searches/minute per IP. The food search calls it by itself only after a typing pause, once per term, and the server enforces a budget of 8/minute plus a 1 h cache per term (`off_allowed`, `_off_cache`): never bypass them, never call it in loops. Tests use the `off` fixture that replaces `off_get_json`; never hit the network in tests.
+- Open Food Facts allows 10 searches/minute per IP. The food search calls it by itself only after a typing pause, once per term, and the server enforces a budget of 8/minute plus a 1 h cache per term (`off_allowed`, `_off_cache`): never bypass them, never call it in loops. Tests use the `off` fixture that replaces `nutrition.off_get_json`; never hit the network in tests.
 - Every set write must be safe to repeat (the outbox re-sends PATCHes): keep set updates idempotent.
 - Touch targets at least 44 px; inputs use `inputmode` for numeric keypads; accept "," as decimal separator.
 - Colours only from the tokens in `style.css` (plate colours: blue act, green done, yellow record, red destructive).
@@ -46,5 +46,5 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 - Force a release without feat/fix commits: Actions > CI > Run workflow > bump. The release job's push to `main` fails if someone pushed meanwhile; the next run releases both.
 - `docs/openapi.json` depends on the exact FastAPI/Pydantic versions: they are pinned in `gym/requirements.txt`; generate it with those installed (a venv), or the drift test fails in CI.
 - Barcodes: zxing-wasm (`static/vendor/zxing-wasm/`), not the ZXing JS port (it failed on a real curved pack). `tests/e2e.py` has a live-camera check with a fake camera (needs ffmpeg). The wasm file must be served with `application/wasm` (Starlette does by extension).
-- Swagger UI is vendored (`gym/app/static/vendor/swagger-ui/`, version in `VERSION`). It must be v5+ for OpenAPI 3.1; the PyPI `swagger-ui-bundle` package is too old. Bump the `?v=` in `main.py` when updating it.
+- Swagger UI is vendored (`gym/app/static/vendor/swagger-ui/`, version in `VERSION`). It must be v5+ for OpenAPI 3.1; the PyPI `swagger-ui-bundle` package is too old. Bump the `?v=` in `main.py` (`swagger_ui`) when updating it.
 - Ruff is pinned with an explicit rule set in `pyproject.toml`; newer ruff defaults differ between machines.

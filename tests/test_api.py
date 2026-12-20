@@ -1,18 +1,23 @@
 import importlib
+import sys
 from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
 
+def fresh_app():
+    """Import the app from scratch, so module state (database connection, caches) follows this test's env."""
+    for name in [m for m in sys.modules if m == "app" or m.startswith("app.")]:
+        del sys.modules[name]
+    return importlib.import_module("app.main")
+
+
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("GYM_USERS", "Filipe,Sofia")
-    from app import db, main
-    importlib.reload(db)
-    importlib.reload(main)
-    return TestClient(main.app)
+    return TestClient(fresh_app().app)
 
 
 def ex_id(c, name):
@@ -317,7 +322,7 @@ OFF_YOGURT = {"status": 1, "product": {"code": "5601234567890", "product_name_pt
 
 @pytest.fixture()
 def off(client, monkeypatch):
-    from app import main
+    from app import nutrition
     calls = []
 
     def fake(url):
@@ -333,7 +338,7 @@ def off(client, monkeypatch):
         if "product/" in url:
             return {"status": 0}
         raise OSError("offline")
-    monkeypatch.setattr(main, "off_get_json", fake)
+    monkeypatch.setattr(nutrition, "off_get_json", fake)
     return calls
 
 
@@ -394,11 +399,11 @@ def test_food_validation_and_hand_made_wins(client, off):
 
 def test_offline_barcode_is_a_clear_error(client, off):
     assert client.get("/api/foods/barcode/7000000000000").status_code == 404
-    from app import main
+    from app import nutrition
 
     def down(url):
         raise OSError("offline")
-    main.off_get_json = down
+    nutrition.off_get_json = down
     r = client.get("/api/foods/barcode/7000000000001")
     assert r.status_code == 502 and "Open Food Facts" in r.json()["detail"]
 
@@ -412,11 +417,10 @@ def test_rest_push_schedules_and_cancels(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("GYM_USERS", "Filipe,Sofia")
     monkeypatch.setenv("GYM_NOTIFY", "Filipe=notify.mobile_app_iphone_de_filipe")
-    from app import db, main
-    importlib.reload(db)
-    importlib.reload(main)
+    main = fresh_app()
+    from app import rest
     sent = []
-    monkeypatch.setattr(main, "ha_notify", lambda svc, payload: sent.append((svc, payload)))
+    monkeypatch.setattr(rest, "ha_notify", lambda svc, payload: sent.append((svc, payload)))
     with TestClient(main.app) as c:  # keeps the event loop alive for the scheduled task
         assert c.get("/api/config").json()["push_users"] == ["Filipe"]
         soon = int(time.time() * 1000) + 1500
@@ -553,9 +557,7 @@ def test_lan_access_off_blocks_home_network(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("GYM_LAN_ACCESS", "false")
-    from app import db, main
-    importlib.reload(db)
-    importlib.reload(main)
+    main = fresh_app()
     lan = TestClient(main.app, client=("192.168.1.50", 5000))
     assert lan.get("/healthz").status_code == 403
     for ok in ("127.0.0.1", "172.30.32.2", "172.30.33.5", "100.101.1.2"):
@@ -789,9 +791,9 @@ def test_double_progression_hints(client):
     # with a heavier weight already used, the step follows your own weights
     client.patch(f"/api/sets/{w2['exercises'][0]['sets'][1]['id']}", json={"weight": 65, "reps": 8, "done": True})
     client.patch(f"/api/workouts/{w2['id']}", json={"finish": True})
-    from app import main
+    from app import training
     e3 = {"exercise_id": bench, "equipment": "Barbell", "weight_mode": "total", "variant": ""}
-    assert main.next_weight("Filipe", e3, 60) == 65 and main.next_weight("Filipe", e3, 65) == 67.5
+    assert training.next_weight("Filipe", e3, 60) == 65 and training.next_weight("Filipe", e3, 65) == 67.5
 
 
 def test_cardio_log_and_goal(client):
@@ -811,3 +813,28 @@ def test_cardio_log_and_goal(client):
     assert len(client.get("/api/cardio", params={"user": "Filipe", "days": 30}).json()["sessions"]) == 1
     tomorrow = (today + timedelta(days=1)).isoformat()
     assert client.post("/api/cardio", json={"user": "Filipe", "day": tomorrow, "minutes": 30}).status_code == 422
+
+
+def test_module_dependencies_point_down():
+    """main > routers > training > core > db. Keeps the split from turning back into one tangle."""
+    import ast
+    from pathlib import Path
+    app_dir = Path(__file__).resolve().parent.parent / "gym" / "app"
+    layer = {"generic_foods": -1, "db": 0, "core": 1, "training": 2, "main": 4}  # generic_foods is plain data
+    routers = {"exercises", "routines", "workouts", "progress", "data", "nutrition", "cardio", "rest", "system"}
+    allowed_router_links = {("data", "routines")}
+    for path in app_dir.glob("*.py"):
+        mod = path.stem
+        if mod in ("__init__", "backup"):
+            continue
+        level = layer.get(mod, 3 if mod in routers else None)
+        assert level is not None, f"{mod}.py is not placed in a layer: add it to this test and docs/architecture.md"
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.ImportFrom) and node.level == 1:
+                targets = [node.module] if node.module else [a.name for a in node.names]
+                for t in targets:
+                    tl = layer.get(t, 3 if t in routers else None)
+                    if tl == 3 and level == 3:
+                        assert (mod, t) in allowed_router_links, f"router {mod} imports router {t}"
+                    else:
+                        assert tl is not None and tl < level, f"{mod} (layer {level}) imports {t} (layer {tl})"

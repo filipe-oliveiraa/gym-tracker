@@ -1,0 +1,641 @@
+"use strict";
+// Gym Tracker frontend, part 3 of 4: Food (log, search, scanner, favourites, recipes, week).
+
+// ---------- food ----------
+const MEALS = [["breakfast", "Breakfast"], ["lunch", "Lunch"], ["snack", "Snacks"], ["dinner", "Dinner"]];
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const shiftDay = (day, n) => { const d = new Date(day + "T12:00:00"); d.setDate(d.getDate() + n); return isoDay(d); };
+const mealNow = () => { const h = new Date().getHours(); return h < 11 ? "breakfast" : h < 16 ? "lunch" : h < 19 ? "snack" : "dinner"; };
+const r0 = (v) => Math.round(v || 0);
+const per = (f, g) => ({ kcal: f.kcal * g / 100, protein: f.protein * g / 100, carbs: f.carbs * g / 100, fat: f.fat * g / 100 });
+const dayLabel = (day) => {
+  const t = isoDay(new Date());
+  return day === t ? "Today" : day === shiftDay(t, -1) ? "Yesterday" : fmtDate(day + "T12:00:00");
+};
+
+// kcal and the three macros against the goals. With `add` (a food being added) each bar shows what you have now
+// (solid) and what this food adds (light), and the text says where you end up and what is left.
+const MACROS = [["kcal", "Calories", "kcal"], ["protein", "Protein", "g"], ["carbs", "Carbs", "g"], ["fat", "Fat", "g"]];
+// Compact version for Home: calories bar, then protein, carbs and fat in one row
+function macroMini(t, g) {
+  const pct = (k) => (g[k] ? Math.min(100, ((t[k] || 0) / g[k]) * 100) : 0);
+  return `<div class="macro macro-kcal" data-macro="kcal"><div class="spread small"><span><b>${r0(t.kcal || 0)}</b>${g.kcal ? ` <span class="muted">of ${r0(g.kcal)} kcal</span>` : " kcal"}</span>
+      <span>${g.kcal ? `${r0(Math.max(0, g.kcal - (t.kcal || 0)))} left` : `<span class="muted">no goal</span>`}</span></div>
+      <div class="macro-bar"><div class="now" style="width:${pct("kcal")}%"></div></div></div>
+    <div class="mini-macros">${[["protein", "Protein"], ["carbs", "Carbs"], ["fat", "Fat"]].map(([k, l]) => `<div class="macro" data-macro="${k}">
+      <div class="small"><span class="macro-label">${l}</span></div><div class="macro-bar"><div class="now" style="width:${pct(k)}%"></div></div>
+      <div class="small"><b>${r0(t[k] || 0)}</b>${g[k] ? `<span class="muted"> / ${r0(g[k])} g</span>` : " g"}</div></div>`).join("")}</div>`;
+}
+
+function macroBlock(totals, goals = {}, add = null) {
+  return `<div class="macros">${MACROS.map(([k, label, unit]) => {
+    const cur = totals[k] || 0, plus = add ? add[k] || 0 : 0, after = cur + plus, goal = goals[k];
+    const pct = (v) => (goal ? Math.min(100, (v / goal) * 100) : 0);
+    const over = goal && after > goal;
+    const head = add ? `${r0(cur)} <span class="arrow">+ ${r0(plus)}</span> = <b>${r0(after)}</b>` : `<b>${r0(after)}</b>`;
+    const tail = goal ? (over ? `<span class="${k === "kcal" ? "over" : "muted"}">${r0(after - goal)} ${unit} over</span>`
+      : `${r0(goal - after)} ${unit} left`) : `<span class="muted">no goal</span>`;
+    return `<div class="macro${k === "kcal" ? " macro-kcal" : ""}" data-macro="${k}">
+      <div class="spread"><span class="macro-label">${label}</span><span class="macro-pct">${goal ? `${r0((after / goal) * 100)}%` : ""}</span></div>
+      <div class="macro-bar${over ? " is-over" : ""}"><div class="now" style="width:${pct(cur)}%"></div><div class="add" style="width:${Math.max(0, pct(after) - pct(cur))}%"></div></div>
+      <div class="spread small"><span>${head}${goal ? ` <span class="muted">of ${r0(goal)} ${unit}</span>` : ` ${unit}`}</span><span>${tail}</span></div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
+// Label check: protein and carbs 4 kcal/g, fat 9 kcal/g. Catches entries like "banana, 27 kcal".
+const labelCheck = (f) => {
+  const m = 4 * (f.protein || 0) + 4 * (f.carbs || 0) + 9 * (f.fat || 0);
+  return f.kcal > 20 && m > 0 && Math.abs(m - f.kcal) / f.kcal > 0.2 ? Math.round(m) : null;
+};
+const sourceBadge = (f) => `<span class="chip">${{ off: "Open Food Facts", generic: "Generic", recipe: "Recipe" }[f.source] || "Your food"}</span>`;
+
+// Barcode decoding: zxing-cpp compiled to WebAssembly, loaded only when someone scans (about 1 MB, cached).
+// Much more tolerant of tilt, curved packs and blur than the old JavaScript port.
+const BARCODE_FORMATS = ["EAN13", "EAN8", "UPCA", "UPCE"];
+function zxing() {
+  if (window.ZXingWASM?.__ready) return Promise.resolve(window.ZXingWASM);
+  return new Promise((ok, ko) => {
+    const sc = document.createElement("script");
+    sc.src = "static/vendor/zxing-wasm/zxing-reader.js?v=3.1.9";
+    sc.onload = () => {
+      window.ZXingWASM.prepareZXingModule({ overrides: { locateFile: (p) => (p.endsWith(".wasm") ? "static/vendor/zxing-wasm/zxing_reader.wasm?v=3.1.9" : p) }, fireImmediately: true });
+      window.ZXingWASM.__ready = true;
+      ok(window.ZXingWASM);
+    };
+    sc.onerror = () => ko(new Error("barcode library did not load"));
+    document.head.appendChild(sc);
+  });
+}
+// EAN/UPC check digit, so a misread never reaches the lookup
+const validEan = (c) => {
+  if (!/^\d{8}$|^\d{12,13}$/.test(c)) return false;
+  const d = c.padStart(13, "0").split("").map(Number);
+  const sum = d.slice(0, 12).reduce((a, x, i) => a + x * (i % 2 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === d[12];
+};
+
+// Returns a barcode string or null. Live camera on the secure address; a photo of the barcode otherwise.
+function scanBarcode() {
+  return new Promise(async (resolve) => {
+    let Z, stream = null, timer = null, closed = false;
+    try { Z = await zxing(); } catch (e) { fail(e); return resolve(null); }
+    const stop = () => { closed = true; clearTimeout(timer); stream?.getTracks().forEach((t) => t.stop()); };
+    const done = (code) => { stop(); closeSheet(); resolve(code); };
+    const live = window.isSecureContext && navigator.mediaDevices?.getUserMedia;
+    const sh = openSheet(`
+      <div class="spread"><h1 style="margin:0">Scan barcode</h1><button class="btn-link" data-x>Cancel</button></div>
+      ${live ? `<div class="cam-wrap"><video id="cam" class="cam" playsinline muted autoplay></video><div class="cam-aim"></div></div>
+          <p class="muted small" id="camhint">Hold the barcode inside the box, about 15 cm away. It reads by itself.</p>`
+        : `<p><b>The camera needs the secure address.</b> ${S.config.https_url
+             ? `Open it once and add it to the home screen.</p><a class="btn btn-primary btn-block btn-big" href="${esc(S.config.https_url)}#/food">Open the secure version</a>`
+             : `HTTPS is not set up on the Pi yet (5 minutes, once: runbook "Turn on HTTPS").</p>`}`}
+      <details style="margin-top:12px"><summary class="small muted">Use a photo instead</summary>
+        <label class="btn btn-block" style="margin-top:8px">Take photo<input id="snap" type="file" accept="image/*" capture="environment" hidden></label></details>
+      <label class="field" style="margin-top:14px">Or type the number<input id="code" inputmode="numeric" pattern="[0-9]*" placeholder="5601234567890"></label>
+      <button class="btn btn-block" data-typed style="margin-top:8px">Look up</button>`);
+    sh.onclick = (ev) => { if (ev.target === sh) done(null); };
+    sh.querySelector(".sheet-body").onclick = (ev) => {
+      const b = ev.target.closest("button");
+      if (b?.hasAttribute("data-x")) done(null);
+      if (b?.hasAttribute("data-typed")) { const c = $("#code", sh).value.replace(/\D/g, ""); if (c.length >= 6) done(c); }
+    };
+    const opts = { formats: BARCODE_FORMATS, tryHarder: true, tryRotate: true, tryInvert: false, maxNumberOfSymbols: 1 };
+    $("#snap", sh).onchange = async (ev) => {
+      const file = ev.target.files[0];
+      if (!file) return;
+      const r = (await Z.readBarcodes(file, opts)).find((x) => x.isValid && validEan(x.text));
+      if (r) done(r.text); else toast("No barcode found in the photo. Try closer, or type the number.");
+    };
+    if (!live) return;
+    try {
+      // Full HD and continuous focus: the default 640x480 stream is too coarse for a 3 cm barcode
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
+        facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: "continuous" }] } });
+    } catch (e) { $("#camhint", sh).textContent = "Camera not available: " + e.message + ". Use a photo or type the number."; return; }
+    if (closed) return stop();
+    const track = stream.getVideoTracks()[0];
+    try {
+      // A little zoom lets you hold the pack farther away, where the lens can focus
+      const caps = track.getCapabilities?.() || {};
+      if (caps.zoom) await track.applyConstraints({ advanced: [{ zoom: Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1.6)) }] });
+    } catch (e) { /* not supported */ }
+    const video = $("#cam", sh);
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    let last = null;
+    const tick = async () => {
+      if (closed) return;
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (vw) {
+        // Decode the aiming box (centre 80% x 50%) at full camera resolution
+        const cw = Math.round(vw * 0.8), ch = Math.round(vh * 0.5);
+        canvas.width = cw; canvas.height = ch;
+        ctx.drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, cw, ch);
+        try {
+          const r = (await Z.readBarcodes(ctx.getImageData(0, 0, cw, ch), opts)).find((x) => x.isValid && validEan(x.text));
+          // Two identical reads in a row before accepting: no false positives from a blurred frame
+          if (r) { if (r.text === last) { if (navigator.vibrate) navigator.vibrate(30); return done(r.text); } last = r.text; }
+        } catch (e) { /* keep trying */ }
+      }
+      timer = setTimeout(tick, 80);
+    };
+    tick();
+  });
+}
+
+// Bottom sheet flow: find a food (recent, search, online, scan, create), then choose the amount. Resolves on add.
+function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
+  return new Promise((resolve) => {
+    let sh, body;
+    const close = (v) => { closeSheet(); resolve(v); };
+    // (Re)open this flow's sheet; the scanner borrows the same sheet element while it runs
+    const mount = () => { sh = openSheet(""); body = sh.querySelector(".sheet-body"); sh.onclick = (ev) => { if (ev.target === sh) close(null); }; };
+    mount();
+    const mealName = Object.fromEntries(MEALS)[meal];
+    let results = [], term = "";
+
+    let favs = { categories: [], foods: [] }, usual = [], cat = "", tab = "all", searching = false;
+    const onlineDone = new Set();
+    const TABS = [["all", "All"], ["fav", "Favourites"], ["recipe", "Recipes"], ["mine", "My foods"]];
+    const inTab = (f) => tab === "all" || (tab === "fav" && f.favorite) || (tab === "recipe" && f.source === "recipe")
+      || (tab === "mine" && (f.times > 0 || f.source === "custom" || f.source === "recipe"));
+    const row = (f, extra = "") => `<div class="food-row"><button class="pick" data-food="${f.id}">
+        <div>${f.favorite ? `<span class="star" aria-label="Favourite">★</span> ` : ""}${esc(f.name)}${f.brand ? ` <span class="muted">${esc(f.brand)}</span>` : ""}</div>
+        <div class="item-sub">${extra || `${r0(f.kcal)} kcal, <span class="mp">P</span> ${num(f.protein)} <span class="mc">C</span> ${num(f.carbs)} <span class="mf">F</span> ${num(f.fat)} per 100 ${f.unit}`}</div></button>
+        <button class="btn btn-sm quick-add" data-qadd="${f.id}" data-qg="${f.usual_grams || f.last_grams || f.serving_g || 100}"
+          aria-label="Add ${num(f.usual_grams || f.last_grams || f.serving_g || 100)} ${f.unit} of ${esc(f.name)}">+ ${num(f.usual_grams || f.last_grams || f.serving_g || 100)} ${f.unit}</button></div>`;
+    const pool = () => [...results, ...usual, ...favs.foods];
+    // Nothing typed: what you usually eat at this meal, favourites by category, then recent foods
+    const home = () => {
+      const shown = cat ? favs.foods.filter((f) => f.category === cat) : favs.foods;
+      const seen = new Set([...usual, ...favs.foods].map((f) => f.id));
+      const recent = results.filter((f) => !seen.has(f.id));   // no food twice on the same screen
+      return `${usual.length ? `<h2 style="margin-top:14px">Usual for ${mealName.toLowerCase()}</h2>
+          ${usual.map((f) => row(f, `${num(f.usual_grams)} ${f.unit}, ${r0(f.kcal * f.usual_grams / 100)} kcal, ${f.times_at_meal}× at ${mealName.toLowerCase()}`)).join("")}` : ""}
+        ${favs.foods.length ? `<h2 style="margin-top:14px">Favourites</h2>
+          ${favs.categories.length ? `<div class="chips-row">${["", ...favs.categories].map((c) => `<button class="btn btn-sm ${c === cat ? "btn-primary" : ""}" data-cat="${esc(c)}">${c ? esc(c) : "All"}</button>`).join("")}</div>` : ""}
+          ${shown.map((f) => row(f)).join("")}` : ""}
+        ${recent.length ? `<h2 style="margin-top:14px">Recent</h2>${recent.map((f) => row(f)).join("")}` : ""}
+        ${!usual.length && !favs.foods.length && !recent.length ? `<p class="muted" style="margin-top:12px">Foods you log show up here: the usual ones for each meal first. Tap ☆ on a food to keep it in favourites.</p>` : ""}`;
+    };
+    const list = () => results.map((f) => `<button class="pick" data-food="${f.id}">
+        <div>${f.favorite ? `<span class="star" aria-label="Favourite">★</span> ` : ""}${esc(f.name)}${f.brand ? ` <span class="muted">${esc(f.brand)}</span>` : ""}${labelCheck(f) ? ` <span class="chip">check</span>` : ""}</div>
+        <div class="item-sub">${r0(f.kcal)} kcal, <span class="mp">P</span> ${num(f.protein)} <span class="mc">C</span> ${num(f.carbs)} <span class="mf">F</span> ${num(f.fat)} per 100 ${f.unit}${f.times ? `, last ${num(f.last_grams)} ${f.unit}` : ""}</div></button>`).join("");
+    const find = async (online, quiet = false) => {
+      try {
+        results = await api(`foods?user=${U()}&q=${encodeURIComponent(term)}${online ? "&online=true" : ""}`);
+      } catch (e) {
+        if (!quiet) return fail(e);       // the automatic search stays silent; the button still reports errors
+        online = false; results = await api(`foods?user=${U()}&q=${encodeURIComponent(term)}`).catch(() => results);
+      }
+      const fl = $("#fl", body);
+      if (!fl) return;  // the sheet moved on (scan, amount) before the search came back
+      if (!term) { fl.innerHTML = home(); return; }
+      // Like MyFitnessPal: one list, your foods first, the database below; tabs to narrow it down
+      const shown = results.filter(inTab);
+      fl.innerHTML = `<div class="chips-row">${TABS.map(([k, l]) => `<button class="btn btn-sm ${k === tab ? "btn-primary" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>`
+        + (shown.map((f) => row(f, `${r0(f.kcal)} kcal, <span class="mp">P</span> ${num(f.protein)} <span class="mc">C</span> ${num(f.carbs)} <span class="mf">F</span> ${num(f.fat)} per 100 ${f.unit}${f.brand ? `, ${esc(f.brand)}` : ""}${f.times ? `, ${f.times}× logged` : ""}`)).join("")
+        || (tab !== "all" ? `<p class="muted small" style="margin-top:10px">Nothing here for "${esc(term)}". Try All.</p>` : ""))
+        + (searching ? `<p class="muted small" style="margin-top:10px">Searching Open Food Facts...</p>` : "")
+        + (tab === "all" && !shown.length && !searching ? "" : tab === "all" && !searching && onlineDone.has(term) ? `<button class="btn btn-block" data-new style="margin-top:10px">Not here? Create "${esc(term)}"</button>` : "");
+      if (shown.length || tab !== "all" || searching) return;
+      fl.innerHTML += (term
+        ? `<button class="btn btn-primary btn-block btn-big" data-online style="margin-top:12px">Search Open Food Facts for "${esc(term)}"</button>
+           <button class="btn btn-block" data-new style="margin-top:8px">Create "${esc(term)}" yourself</button>`
+        : `<p class="muted" style="margin-top:12px">Foods you log show up here, most used first.</p>`);
+    };
+    const findOnline = async () => {
+      const t0 = term;
+      if (!t0 || onlineDone.has(t0)) return;
+      onlineDone.add(t0); searching = true;
+      await find(false);            // local results now, with "Searching Open Food Facts..." under them
+      searching = false;
+      if (term === t0) await find(true, true);  // then the merged list (the Pi caches the term for an hour)
+    };
+    const search = () => {
+      body.innerHTML = `
+        <div class="spread"><h1 style="margin:0">${mealName}</h1><button class="btn-link" data-x>Close</button></div>
+        <form class="row" id="fform" style="margin-top:12px" action="#" novalidate><button type="button" class="btn btn-primary" data-scan style="flex:none">Scan</button>
+          <input id="fq" type="search" enterkeyhint="search" placeholder="Search foods" autocomplete="off" autocorrect="off" value="${esc(term)}"></form>
+        <div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn btn-sm" data-online>Search online</button><button class="btn btn-sm" data-new>Create food</button><button class="btn btn-sm" data-recipe>New recipe</button></div>
+        <div id="fl" class="list" style="margin-top:8px"></div>`;
+      let t;
+      let tOnline;
+      $("#fq", body).oninput = (ev) => {
+        term = ev.target.value.trim(); clearTimeout(t); clearTimeout(tOnline);
+        t = setTimeout(() => find(false), 200);
+        // After a pause, also search Open Food Facts by itself (the Pi keeps within its rate limit)
+        if (term.length >= 3 && !onlineDone.has(term)) tOnline = setTimeout(() => findOnline(), 900);
+      };
+      // The keyboard's Search key submits the form: search Open Food Facts (an explicit action, so the rate limit
+      // is respected). A form submit is reliable on iOS, unlike keydown during predictive text.
+      $("#fform", body).onsubmit = (ev) => {
+        ev.preventDefault();
+        term = $("#fq", body).value.trim();
+        $("#fq", body).blur();
+        if (term) body.querySelector("[data-online]")?.click();
+      };
+      Promise.all([api(`nutrition/suggestions?user=${U()}&meal=${meal}&day=${day}`), api(`foods/favorites?user=${U()}`)])
+        .then(([u, fv]) => { usual = u; favs = fv; if (!term) find(false); }).catch(() => {});
+      find(false);
+    };
+    const amount = (f, g0 = null) => {
+      let g = g0 || f.usual_grams || f.last_grams || f.serving_g || 100;
+      const chips = [...new Set([f.serving_g, f.last_grams, 100].filter(Boolean))];
+      const step = f.unit === "ml" ? 25 : g >= 100 ? 10 : 5;
+      const max = Math.max(500, (f.serving_g || 0) * 3, g * 2);
+      // Live update without re-rendering, so the keyboard and the slider keep focus
+      const update = (from) => {
+        if (from !== "input") $("#fg", body).value = num(g);
+        if (from !== "slider") $("#fr", body).value = Math.min(g, max);
+        $("#mb", body).innerHTML = macroBlock(dayData.totals, dayData.goals, per(f, g));
+        body.querySelectorAll("[data-g]").forEach((c) => c.classList.toggle("btn-primary", Number(c.dataset.g) === g));
+      };
+      const render = () => {
+        body.oninput = null;
+        body.innerHTML = `
+          <div class="spread"><button class="btn-link" data-back>Back</button><button class="btn-link" data-x>Close</button></div>
+          <h1 style="margin:4px 0 2px">${esc(f.name)}</h1>
+          <p class="muted small">${f.brand ? `${esc(f.brand)}, ` : ""}per 100 ${f.unit}: ${r0(f.kcal)} kcal, <span class="mp">P</span> ${num(f.protein)} <span class="mc">C</span> ${num(f.carbs)} <span class="mf">F</span> ${num(f.fat)}</p>
+          <div class="row small" style="margin:-4px 0 8px;flex-wrap:wrap">${sourceBadge(f)}<button class="btn-link" data-edit style="min-height:0;padding:4px 0">${f.source === "recipe" ? "Edit recipe" : "Edit food"}</button>
+            <button class="btn-link" data-fav style="min-height:0;padding:4px 0">${f.favorite ? `★ ${f.category ? esc(f.category) : "Favourite"}` : "☆ Add to favourites"}</button></div>
+          ${labelCheck(f) ? `<p class="small warn">Label check: the macros add up to ${labelCheck(f)} kcal per 100 ${f.unit}, not ${r0(f.kcal)}. If the label says otherwise, tap Edit food.</p>` : ""}
+          <div class="row" style="flex-wrap:wrap">${chips.map((c) => `<button class="btn btn-sm" data-g="${c}">${c === f.serving_g && f.serving_label ? esc(f.serving_label) : `${num(c)} ${f.unit}`}</button>`).join("")}</div>
+          <div class="stepper">
+            <button class="btn" data-step="-${step}" aria-label="${step} ${f.unit} less">−</button>
+            <label class="field" style="flex:1">Amount, ${f.unit}<input id="fg" inputmode="decimal" value="${num(g)}"></label>
+            <button class="btn" data-step="${step}" aria-label="${step} ${f.unit} more">+</button>
+          </div>
+          <input id="fr" type="range" min="0" max="${max}" step="${step}" value="${Math.min(g, max)}" aria-label="Amount slider">
+          <div id="mb"></div>
+          <button class="btn btn-primary btn-block btn-big" data-add style="margin-top:14px">Add to ${mealName.toLowerCase()}</button>`;
+        $("#fg", body).oninput = (ev) => { g = parseNum(ev.target.value); update("input"); };
+        $("#fr", body).oninput = (ev) => { g = Number(ev.target.value); update("slider"); };
+        update();
+      };
+      render();
+      body.onclick = async (ev) => {
+        const b = ev.target.closest("button");
+        if (!b) return;
+        if (b.hasAttribute("data-x")) return close(null);
+        if (b.hasAttribute("data-back")) { body.onclick = searchClick; return search(); }
+        if (b.hasAttribute("data-edit")) return f.source === "recipe" ? recipe(f) : create("", f.name, f);
+        if (b.hasAttribute("data-fav")) return favorite(f, () => amount(f, g));
+        if (b.dataset.g) { g = Number(b.dataset.g); return update(); }
+        if (b.dataset.step) { g = Math.max(0, Math.round((g + Number(b.dataset.step)) / step) * step); return update(); }
+        if (b.hasAttribute("data-add")) {
+          if (!(g > 0)) return toast("Enter an amount");
+          b.disabled = true;
+          try { close(await api("nutrition/entries", { method: "POST", body: { user: S.user, day, meal, food_id: f.id, grams: g } })); }
+          catch (e) { b.disabled = false; fail(e); }
+        }
+      };
+    };
+    // Favourite: pick a category (or none); tapping the current one again removes it from favourites
+    const favorite = (f, back) => {
+      const cats = favs.categories.length ? favs.categories : ["Protein", "Carbs", "Snacks", "Drinks"];
+      body.innerHTML = `
+        <div class="spread"><button class="btn-link" data-back>Back</button><button class="btn-link" data-x>Close</button></div>
+        <h1 style="margin:4px 0 6px">Favourite</h1><p class="muted small">${esc(f.name)}. Pick a category, or none.</p>
+        <div class="chips-row">${["", ...cats].map((c) => `<button class="btn ${f.favorite && f.category === c ? "btn-primary" : ""}" data-c="${esc(c)}">${c ? esc(c) : "No category"}</button>`).join("")}</div>
+        <form id="cform" class="row" style="margin-top:10px" novalidate><input id="cn" placeholder="New category" maxlength="30" enterkeyhint="done"><button class="btn" style="flex:none">Save</button></form>
+        ${f.favorite ? `<button class="btn btn-block btn-danger" data-unfav style="margin-top:18px">Remove from favourites</button>` : ""}`;
+      const save = async (c) => {
+        try {
+          const upd = await api(`foods/${f.id}/favorite`, { method: "PUT", body: { user: S.user, category: c } });
+          Object.assign(f, { favorite: true, category: upd.category });
+          favs = await api(`foods/favorites?user=${U()}`);
+          toast(c ? `Saved in ${c}` : "Saved in favourites"); back();
+        } catch (e) { fail(e); }
+      };
+      $("#cform", body).onsubmit = (ev) => { ev.preventDefault(); const c = $("#cn", body).value.trim(); if (c) save(c); };
+      body.onclick = async (ev) => {
+        const b = ev.target.closest("button");
+        if (!b || b.closest("#cform")) return;
+        if (b.hasAttribute("data-x")) return close(null);
+        if (b.hasAttribute("data-back")) return back();
+        if (b.hasAttribute("data-c")) return save(b.dataset.c);
+        if (b.hasAttribute("data-unfav")) {
+          try { await api(`foods/${f.id}/favorite?user=${U()}`, { method: "DELETE" }); } catch (e) { return fail(e); }
+          Object.assign(f, { favorite: false, category: "" });
+          favs = await api(`foods/favorites?user=${U()}`).catch(() => favs);
+          toast("Removed from favourites"); back();
+        }
+      };
+    };
+    // Recipe: ingredients with grams, optional cooked weight; the app works out the values per 100 g
+    const recipe = async (editing = null) => {
+      const r = editing ? await api(`recipes/${editing.id}?user=${U()}`).catch(fail) : null;
+      if (editing && !r) return;
+      let items = r ? r.items.map((i) => ({ ...i })) : [];
+      let hits = [], rq = "";
+      const totals = () => {
+        const t = { kcal: 0, protein: 0, carbs: 0, fat: 0, g: 0 };
+        items.forEach((i) => { t.g += i.grams; ["kcal", "protein", "carbs", "fat"].forEach((k) => { t[k] += (i[k] || 0) * i.grams / 100; }); });
+        return t;
+      };
+      const summary = () => {
+        const t = totals(), cooked = parseNum($("#rc", body)?.value) || t.g, portion = parseNum($("#rp", body)?.value);
+        if (!items.length) return `<p class="muted small">Add the ingredients as you weigh them, raw.</p>`;
+        const p100 = (k) => (t[k] * 100) / cooked;
+        return `<p class="small"><b>Whole dish:</b> ${r0(t.kcal)} kcal, P ${r0(t.protein)} C ${r0(t.carbs)} F ${r0(t.fat)}, ${num(cooked)} g</p>
+          <p class="small"><b>Per 100 g:</b> ${r0(p100("kcal"))} kcal, P ${num(Math.round(p100("protein") * 10) / 10)} C ${num(Math.round(p100("carbs") * 10) / 10)} F ${num(Math.round(p100("fat") * 10) / 10)}</p>
+          ${portion ? `<p class="small"><b>Per portion (${num(portion)} g):</b> ${r0((p100("kcal") * portion) / 100)} kcal, ${r0((p100("protein") * portion) / 100)} g protein</p>` : ""}`;
+      };
+      const ingredients = () => items.map((i, n) => `<div class="food-row"><div style="flex:1;min-width:0"><div>${esc(i.name)}</div>
+          <div class="item-sub">${r0((i.kcal * i.grams) / 100)} kcal</div></div>
+          <input class="grams" data-ig="${n}" inputmode="decimal" value="${num(i.grams)}" aria-label="Grams of ${esc(i.name)}"><span class="small muted">${i.unit || "g"}</span>
+          <button class="icon-btn" data-irm="${n}" aria-label="Remove ${esc(i.name)}">×</button></div>`).join("");
+      const render = () => {
+        body.innerHTML = `
+          <div class="spread"><button class="btn-link" data-back>Back</button><button class="btn-link" data-x>Close</button></div>
+          <h1 style="margin:4px 0 6px">${r ? "Edit recipe" : "New recipe"}</h1>
+          <label class="field">Name<input id="rn" value="${esc(r?.name || "")}" placeholder="e.g. Arroz de frango da Sofia"></label>
+          <h2>Ingredients</h2><div id="ri">${ingredients()}</div>
+          <input id="rq" type="search" placeholder="Add an ingredient: search your foods" autocomplete="off" style="margin-top:8px" value="${esc(rq)}">
+          <div id="rh" class="list"></div>
+          <div class="row" style="margin-top:12px">
+            <label class="field" style="flex:1">Cooked weight, g<input id="rc" inputmode="decimal" placeholder="optional" value="${r?.cooked_g ? num(r.cooked_g) : ""}"></label>
+            <label class="field" style="flex:1">Portion, g<input id="rp" inputmode="decimal" placeholder="optional" value="${r?.serving_g ? num(r.serving_g) : ""}"></label></div>
+          <p class="small muted">Weigh the pot after cooking for exact values per 100 g (water and oil change the weight). Empty = sum of the ingredients.</p>
+          <div id="rs">${summary()}</div>
+          <button class="btn btn-primary btn-block btn-big" data-rsave style="margin-top:12px">Save recipe</button>`;
+        let t;
+        $("#rq", body).oninput = (ev) => {
+          rq = ev.target.value.trim(); clearTimeout(t);
+          t = setTimeout(async () => {
+            hits = rq ? (await api(`foods?user=${U()}&q=${encodeURIComponent(rq)}&limit=8`).catch(() => [])).filter((f) => !r || f.id !== r.id) : [];
+            const rh = $("#rh", body);
+            if (rh) rh.innerHTML = hits.map((f) => `<button class="pick" data-ih="${f.id}"><div>${esc(f.name)}${f.brand ? ` <span class="muted">${esc(f.brand)}</span>` : ""}</div>
+              <div class="item-sub">${r0(f.kcal)} kcal per 100 ${f.unit}</div></button>`).join("") || (rq ? `<p class="small muted">Not found. Create it first with Create food, or scan it.</p>` : "");
+          }, 200);
+        };
+        body.oninput = (ev) => {
+          if (ev.target.dataset.ig != null) { items[ev.target.dataset.ig].grams = parseNum(ev.target.value) || 0; }
+          if (ev.target.id !== "rq") $("#rs", body).innerHTML = summary();
+        };
+      };
+      render();
+      body.onclick = async (ev) => {
+        const b = ev.target.closest("button");
+        if (!b) return;
+        if (b.hasAttribute("data-x")) return close(null);
+        if (b.hasAttribute("data-back")) { body.oninput = null; if (r) return amount({ ...editing, ...r }); body.onclick = searchClick; return search(); }
+        if (b.dataset.ih) {
+          const f = hits.find((x) => x.id == b.dataset.ih);
+          items.push({ food_id: f.id, name: f.name, unit: f.unit, kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, grams: f.last_grams || 100 });
+          rq = ""; hits = [];
+          const keep = { n: $("#rn", body).value, c: $("#rc", body).value, p: $("#rp", body).value };
+          render(); $("#rn", body).value = keep.n; $("#rc", body).value = keep.c; $("#rp", body).value = keep.p; $("#rs", body).innerHTML = summary();
+          return;
+        }
+        if (b.dataset.irm) {
+          items.splice(Number(b.dataset.irm), 1);
+          $("#ri", body).innerHTML = ingredients(); $("#rs", body).innerHTML = summary();
+          return;
+        }
+        if (b.hasAttribute("data-rsave")) {
+          const name = $("#rn", body).value.trim();
+          const ok = items.filter((i) => i.grams > 0);
+          if (!name || !ok.length) return toast("Give it a name and at least one ingredient");
+          const payload = { user: S.user, name, items: ok.map((i) => ({ food_id: i.food_id, grams: i.grams })),
+            cooked_g: parseNum($("#rc", body).value) || null, serving_g: parseNum($("#rp", body).value) || null };
+          b.disabled = true;
+          try {
+            const saved = await api(r ? `recipes/${r.id}` : "recipes", { method: r ? "PUT" : "POST", body: payload });
+            body.oninput = null; toast(r ? "Recipe updated" : "Recipe saved"); amount(saved);
+          } catch (e) { b.disabled = false; fail(e); }
+        }
+      };
+    };
+    const create = (barcode = "", name = term, editing = null) => {
+      const v = (k) => (editing && editing[k] != null ? num(editing[k]) : "");
+      body.innerHTML = `
+        <div class="spread"><button class="btn-link" data-back>Back</button><button class="btn-link" data-x>Close</button></div>
+        <h1 style="margin:4px 0 6px">${editing ? "Edit food" : "New food"}</h1>
+        ${editing?.source === "off" ? `<p class="muted small">From Open Food Facts. Your changes are kept here and never overwritten.</p>` : ""}
+        ${barcode ? `<p class="muted small">Barcode ${esc(barcode)} is not in Open Food Facts. Copy the label once and it is saved.</p>` : ""}
+        <label class="field">Name<input id="nn" value="${esc(name)}"></label>
+        <label class="field" style="margin-top:8px">Brand<input id="nb" value="${esc(editing?.brand || "")}"></label>
+        <p class="small muted" style="margin:14px 0 4px">Per 100 <select id="nu" style="width:auto;min-height:0;padding:2px 6px" ${editing ? "disabled" : ""}><option ${editing?.unit === "ml" ? "" : "selected"}>g</option><option ${editing?.unit === "ml" ? "selected" : ""}>ml</option></select>, from the label</p>
+        <div class="row">${["kcal", "protein", "carbs", "fat"].map((k) => `<label class="field" style="flex:1">${k === "kcal" ? "kcal" : k[0].toUpperCase() + k.slice(1)}<input data-n="${k}" inputmode="decimal" value="${v(k)}"></label>`).join("")}</div>
+        <div class="row" style="margin-top:8px">${["sugar", "fiber", "salt"].map((k) => `<label class="field" style="flex:1">${k[0].toUpperCase() + k.slice(1)}<input data-n="${k}" inputmode="decimal" placeholder="opt." value="${v(k)}"></label>`).join("")}</div>
+        <label class="field" style="margin-top:8px">Usual portion, g or ml (optional)<input id="ns" inputmode="decimal" value="${v("serving_g")}"></label>
+        <p class="small muted" id="lc"></p>
+        <button class="btn btn-primary btn-block btn-big" data-save style="margin-top:12px">Save food</button>`;
+      // Live label check while typing
+      const readVals = () => Object.fromEntries(["kcal", "protein", "carbs", "fat"].map((k) => [k, parseNum(body.querySelector(`[data-n="${k}"]`).value)]));
+      body.oninput = () => { const c = labelCheck(readVals()); $("#lc", body).textContent = c ? `The macros add up to ${c} kcal, check the kcal or the macros.` : ""; };
+      body.oninput();
+      body.onclick = async (ev) => {
+        const b = ev.target.closest("button");
+        if (!b) return;
+        if (b.hasAttribute("data-x")) return close(null);
+        if (b.hasAttribute("data-back")) { body.oninput = null; if (editing) return amount(editing); body.onclick = searchClick; return search(); }
+        if (b.hasAttribute("data-save")) {
+          const val = (k) => { const el = body.querySelector(`[data-n="${k}"]`); return el.value.trim() === "" ? null : parseNum(el.value); };
+          const nm = $("#nn", body).value.trim();
+          if (!nm || val("kcal") === null) return toast("Name and kcal are needed");
+          const payload = { name: nm, brand: $("#nb", body).value.trim(), unit: $("#nu", body).value, kcal: val("kcal"),
+            protein: val("protein") || 0, carbs: val("carbs") || 0, fat: val("fat") || 0, sugar: val("sugar"), fiber: val("fiber"),
+            salt: val("salt"), serving_g: parseNum($("#ns", body).value) || null, user: S.user, ...(barcode ? { barcode } : {}) };
+          try {
+            if (editing) {
+              const { name: n2, brand, kcal, protein, carbs, fat, sugar, fiber, salt, serving_g } = payload;
+              const patch = Object.fromEntries(Object.entries({ name: n2, brand, kcal, protein, carbs, fat, sugar, fiber, salt, serving_g }).filter(([, x]) => x !== null));
+              const upd = await api(`foods/${editing.id}`, { method: "PATCH", body: patch });
+              toast("Food updated");
+              amount({ ...editing, ...upd });
+            } else amount(await api("foods", { method: "POST", body: payload }));
+          } catch (e) { fail(e); }
+        }
+      };
+    };
+    const searchClick = async (ev) => {
+      const b = ev.target.closest("button");
+      if (!b) return;
+      if (b.hasAttribute("data-x")) return close(null);
+      if (b.hasAttribute("data-online")) {
+        if (!term) return toast("Type what to search first");
+        b.disabled = true; b.textContent = "Searching...";
+        onlineDone.add(term);
+        await find(true);
+        b.disabled = false; b.textContent = "Search online";
+        return;
+      }
+      if (b.hasAttribute("data-new")) return create();
+      if (b.hasAttribute("data-recipe")) return recipe();
+      if (b.hasAttribute("data-cat")) { cat = b.dataset.cat; $("#fl", body).innerHTML = home(); return; }
+      if (b.dataset.tab && b.closest("#fl")) { tab = b.dataset.tab; return find(false); }
+      if (b.dataset.qadd) {
+        // One tap: log the usual amount straight away
+        b.disabled = true;
+        try { close(await api("nutrition/entries", { method: "POST", body: { user: S.user, day, meal, food_id: Number(b.dataset.qadd), grams: Number(b.dataset.qg) } })); }
+        catch (e) { b.disabled = false; fail(e); }
+        return;
+      }
+      if (b.dataset.food) return amount(pool().find((f) => f.id == b.dataset.food));
+      if (b.hasAttribute("data-scan")) {
+        const code = await scanBarcode();
+        mount();
+        body.onclick = searchClick;
+        if (!code) return search();
+        body.innerHTML = `<p class="muted">Looking up ${esc(code)}...</p>`;
+        try { return amount(await api(`foods/barcode/${code}?user=${U()}`)); }
+        catch (e) {
+          if (/not found/i.test(e.message)) return create(code, "");
+          fail(e); return search();
+        }
+      }
+    };
+    body.onclick = searchClick;
+    search();
+  });
+}
+
+// Week: the 7 days ending on `end`. Averages over the days you logged (an empty day is a missing log, not a fast).
+async function viewFoodWeek(endArg) {
+  const end = endArg && /^\d{4}-\d{2}-\d{2}$/.test(endArg) ? endArg : isoDay(new Date());
+  const [hist, goals] = await Promise.all([api(`nutrition/history?user=${U()}&days=7&until=${end}`), api(`nutrition/goals?user=${U()}`)]);
+  const days = Array.from({ length: 7 }, (_, i) => shiftDay(end, i - 6));
+  const by = Object.fromEntries(hist.map((h) => [h.day, h]));
+  const n = hist.length;
+  const avg = Object.fromEntries(["kcal", "protein", "carbs", "fat"].map((k) => [k, n ? hist.reduce((a, h) => a + h[k], 0) / n : 0]));
+  const g = goals || {};
+  const top = Math.max(g.kcal || 0, ...hist.map((h) => h.kcal), 1) * 1.1;
+  const proteinDays = g.protein ? hist.filter((h) => h.protein >= g.protein * 0.95).length : null;
+  const kcalDays = g.kcal ? hist.filter((h) => Math.abs(h.kcal - g.kcal) <= g.kcal * 0.1).length : null;
+  const isThisWeek = end >= isoDay(new Date());
+  view.innerHTML = `
+    <div class="spread"><h1 style="margin:0">Food</h1>
+      <div class="row"><a class="icon-btn btn" href="#/foodweek/${shiftDay(end, -7)}" aria-label="Previous week">‹</a>
+        <span class="small" style="min-width:96px;text-align:center">${isThisWeek ? "Last 7 days" : `${fmtDate(days[0] + "T12:00:00")} to ${fmtDate(end + "T12:00:00")}`}</span>
+        ${isThisWeek ? `<span class="icon-btn btn" aria-hidden="true" style="opacity:.3">›</span>` : `<a class="icon-btn btn" href="#/foodweek/${shiftDay(end, 7)}" aria-label="Next week">›</a>`}</div></div>
+    <div class="seg" role="tablist" style="margin-top:12px"><a role="tab" aria-selected="false" href="#/food">Day</a>
+      <a role="tab" class="on" aria-selected="true" href="#/foodweek/${end}">Week</a></div>
+    ${n ? `<h2>Daily average <span class="small muted">over ${n} logged day${n === 1 ? "" : "s"}</span></h2>
+      ${macroMini(avg, g)}
+      ${proteinDays != null || kcalDays != null ? `<div class="figures" style="margin-top:16px">
+        ${proteinDays != null ? `<div class="figure"><b>${proteinDays}/${n}</b><span class="small muted">days with protein on goal</span></div>` : ""}
+        ${kcalDays != null ? `<div class="figure"><b>${kcalDays}/${n}</b><span class="small muted">days within 10% of calories</span></div>` : ""}</div>` : ""}
+      <h2>Calories per day</h2>
+      <div class="week-bars" role="img" aria-label="Calories per day">
+        ${g.kcal ? `<div class="goal-line" style="bottom:${(g.kcal / top) * 100}%"><span>${r0(g.kcal)}</span></div>` : ""}
+        ${days.map((d) => { const h = by[d]; return `<a class="wb" href="#/food/${d}" aria-label="${dayLabel(d)}: ${h ? r0(h.kcal) + " kcal" : "nothing logged"}">
+          <div class="wb-bar${h && g.kcal && h.kcal > g.kcal * 1.1 ? " over" : ""}" style="height:${h ? Math.max(2, (h.kcal / top) * 100) : 0}%"></div></a>`; }).join("")}
+      </div>
+      <div class="week-labels">${days.map((d) => `<span>${new Date(d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "narrow" })}</span>`).join("")}</div>
+      <h2>Each day</h2>
+      <div class="list">${days.slice().reverse().filter((d) => by[d]).map((d) => `<a class="item spread" style="gap:12px" href="#/food/${d}">
+        <span>${dayLabel(d)}</span><span class="small"><b>${r0(by[d].kcal)}</b> kcal, <span class="mp">P</span> ${r0(by[d].protein)} <span class="mc">C</span> ${r0(by[d].carbs)} <span class="mf">F</span> ${r0(by[d].fat)}</span></a>`).join("")}</div>`
+      : `<p class="muted" style="margin-top:18px">Nothing logged these 7 days.</p>`}`;
+}
+
+async function viewFood(dayArg) {
+  const day = dayArg && /^\d{4}-\d{2}-\d{2}$/.test(dayArg) ? dayArg : isoDay(new Date());
+  const [d, prev] = await Promise.all([
+    api(`nutrition/day?user=${U()}&day=${day}`), api(`nutrition/day?user=${U()}&day=${shiftDay(day, -1)}`),
+  ]);
+  const g = d.goals || {};
+  view.innerHTML = `
+    <div class="spread"><h1 style="margin:0">Food</h1>
+      <div class="row"><a class="icon-btn btn" href="#/food/${shiftDay(day, -1)}" aria-label="Previous day">‹</a>
+        <span class="small" style="min-width:84px;text-align:center">${dayLabel(day)}</span>
+        <a class="icon-btn btn" href="#/food/${shiftDay(day, 1)}" aria-label="Next day">›</a></div></div>
+    <div class="seg" role="tablist" style="margin-top:12px"><a role="tab" class="on" aria-selected="true" href="#/food/${day}">Day</a>
+      <a role="tab" aria-selected="false" href="#/foodweek/${day}">Week</a></div>
+    ${!g.kcal && !g.protein ? `<button class="btn btn-block goal-cta" data-goals style="margin-top:14px">Set your daily goals to see what is left</button>` : ""}
+    ${macroBlock(d.totals, g)}
+    <button class="btn btn-primary btn-block btn-big" data-quick style="margin-top:16px">Scan or add food</button>
+    ${MEALS.map(([m, label]) => {
+      const items = d.meals[m];
+      const kcal = items.reduce((a, x) => a + x.kcal, 0);
+      return `<h2 class="spread"><span>${label}</span><span class="small muted">${items.length ? `${r0(kcal)} kcal` : ""}</span></h2>
+        <div class="list">${items.map((x) => `<button class="pick" data-entry="${x.id}"><div class="spread"><span>${esc(x.name)}</span><span class="muted">${r0(x.kcal)}</span></div>
+          <div class="item-sub">${num(x.grams)} ${x.unit}, <span class="mp">P</span> ${r0(x.protein)} <span class="mc">C</span> ${r0(x.carbs)} <span class="mf">F</span> ${r0(x.fat)}</div></button>`).join("")}</div>
+        <div class="row"><button class="btn-link" data-add="${m}">Add</button>
+          ${!items.length && prev.meals[m].length ? `<button class="btn-link" data-repeat="${m}">Repeat yesterday (${r0(prev.meals[m].reduce((a, x) => a + x.kcal, 0))} kcal)</button>` : ""}</div>`;
+    }).join("")}
+    <button class="btn btn-block" data-goals style="margin-top:28px">${g.kcal ? "Edit goals" : "Set daily goals"}</button>
+    <p class="small muted" style="margin-top:16px">Product data from Open Food Facts (ODbL).</p>`;
+  const reload = () => route();
+  view.onclick = async (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    try {
+      if (b.hasAttribute("data-quick")) { if (await addFoodFlow(day, mealNow(), d)) reload(); return; }
+      if (b.dataset.add) { if (await addFoodFlow(day, b.dataset.add, d)) reload(); return; }
+      if (b.dataset.repeat) { await api("nutrition/copy", { method: "POST", body: { user: S.user, from_day: shiftDay(day, -1), to_day: day, meal: b.dataset.repeat } }); toast("Added"); return reload(); }
+      if (b.dataset.entry) {
+        const x = Object.values(d.meals).flat().find((e) => e.id == b.dataset.entry);
+        const sh = openSheet(`<div class="spread"><h1 style="margin:0">${esc(x.name)}</h1><button class="btn-link" data-x>Close</button></div>
+          <label class="field" style="margin-top:12px">Amount, ${x.unit}<input id="eg" inputmode="decimal" value="${num(x.grams)}"></label>
+          <div class="seg" style="margin-top:12px">${MEALS.map(([m, l]) => `<button data-m="${m}" class="${Object.entries(d.meals).find(([, v]) => v.includes(x))[0] === m ? "on" : ""}">${l}</button>`).join("")}</div>
+          <button class="btn btn-primary btn-block btn-big" data-save style="margin-top:16px">Save</button>
+          <button class="btn btn-danger btn-block" data-del style="margin-top:8px">Remove</button>`);
+        sh.onclick = (e2) => { if (e2.target === sh) closeSheet(); };
+        let meal = null;
+        sh.querySelector(".sheet-body").onclick = async (e2) => {
+          const bb = e2.target.closest("button");
+          if (!bb) return;
+          if (bb.hasAttribute("data-x")) return closeSheet();
+          if (bb.dataset.m) { meal = bb.dataset.m; sh.querySelectorAll("[data-m]").forEach((z) => z.classList.toggle("on", z === bb)); return; }
+          try {
+            if (bb.hasAttribute("data-save")) await api(`nutrition/entries/${x.id}`, { method: "PATCH", body: { grams: parseNum($("#eg", sh).value) || x.grams, ...(meal ? { meal } : {}) } });
+            if (bb.hasAttribute("data-del")) await api(`nutrition/entries/${x.id}`, { method: "DELETE" });
+            closeSheet(); reload();
+          } catch (e) { fail(e); }
+        };
+        return;
+      }
+      if (b.hasAttribute("data-goals")) {
+        // Macros in grams or as % of the calories (4 kcal/g protein and carbs, 9 kcal/g fat)
+        const KCAL = { protein: 4, carbs: 4, fat: 9 };
+        let mode = "g";
+        const sh = openSheet("");
+        const sb = sh.querySelector(".sheet-body");
+        sh.onclick = (e2) => { if (e2.target === sh) closeSheet(); };
+        const vals = { kcal: g.kcal || null, protein: g.protein || null, carbs: g.carbs || null, fat: g.fat || null };
+        const summary = () => {
+          const fromMacros = ["protein", "carbs", "fat"].reduce((a, k) => a + (vals[k] || 0) * KCAL[k], 0);
+          const parts = ["protein", "carbs", "fat"].map((k) => `${k[0].toUpperCase() + k.slice(1)} ${vals[k] ? r0(vals[k]) : 0} g${vals.kcal ? ` (${r0(((vals[k] || 0) * KCAL[k] / vals.kcal) * 100)}%)` : ""}`);
+          return `${parts.join(", ")}. Macros add up to ${r0(fromMacros)} kcal${vals.kcal ? ` of ${r0(vals.kcal)}` : ""}.`;
+        };
+        const render = () => {
+          sb.innerHTML = `<div class="spread"><h1 style="margin:0">Daily goals</h1><button class="btn-link" data-x>Close</button></div>
+            <label class="field" style="margin-top:12px">Calories, kcal<input data-k="kcal" inputmode="decimal" value="${vals.kcal ? r0(vals.kcal) : ""}"></label>
+            <div class="seg" style="margin-top:14px"><button data-mode="g" class="${mode === "g" ? "on" : ""}">Grams</button><button data-mode="pct" class="${mode === "pct" ? "on" : ""}">% of calories</button></div>
+            <div class="row" style="margin-top:10px">${["protein", "carbs", "fat"].map((k) => `<label class="field" style="flex:1">${k[0].toUpperCase() + k.slice(1)}, ${mode === "g" ? "g" : "%"}
+              <input data-k="${k}" inputmode="decimal" value="${vals[k] ? (mode === "g" ? r0(vals[k]) : vals.kcal ? r0((vals[k] * KCAL[k] / vals.kcal) * 100) : "") : ""}"></label>`).join("")}</div>
+            <p class="small muted" id="gsum" style="margin-top:10px">${summary()}</p>
+            <p class="small muted">Leave a box empty for no goal.</p>
+            <button class="btn btn-primary btn-block btn-big" data-save style="margin-top:12px">Save goals</button>`;
+          sb.oninput = (e2) => {
+            const k = e2.target.dataset.k;
+            if (!k) return;
+            const v = e2.target.value.trim() ? parseNum(e2.target.value) : null;
+            if (k === "kcal" || mode === "g") vals[k] = v;
+            else vals[k] = v != null && vals.kcal ? (vals.kcal * v / 100) / KCAL[k] : null;
+            $("#gsum", sb).textContent = summary();
+          };
+        };
+        render();
+        sb.onclick = async (e2) => {
+          const bb = e2.target.closest("button");
+          if (!bb) return;
+          if (bb.hasAttribute("data-x")) return closeSheet();
+          if (bb.dataset.mode) {
+            if (bb.dataset.mode === "pct" && !vals.kcal) return toast("Set the calories first");
+            mode = bb.dataset.mode; return render();
+          }
+          if (bb.hasAttribute("data-save")) {
+            try { await api(`nutrition/goals?user=${U()}`, { method: "PUT", body: vals }); closeSheet(); reload(); } catch (e) { fail(e); }
+          }
+        };
+      }
+    } catch (e) { fail(e); }
+  };
+}

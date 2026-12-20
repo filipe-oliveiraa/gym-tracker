@@ -51,7 +51,7 @@ Automatic, from [Conventional Commits](https://www.conventionalcommits.org): `fe
 
 ## Working on it
 ```bash
-ruff check gym tests tools && node --check gym/app/static/app.js && pytest -q && python tests/e2e.py
+ruff check gym tests tools && for f in gym/app/static/*.js; do node --check $f; done && pytest -q && python tests/e2e.py
 ```
 - Rules for changes (and for Claude): [CLAUDE.md](CLAUDE.md).
 - API change: regenerate the contract with `python tools/gen_openapi.py`.

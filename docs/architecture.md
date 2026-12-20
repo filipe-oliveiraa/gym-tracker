@@ -10,7 +10,7 @@ Goals, in order: logging speed on an iPhone, never losing data, zero maintenance
 iPhone (home-screen web app)            Home Assistant OS on the Pi 5 (SD card today)
   Safari, Tailscale on    ──http:8099──▶  Add-on "Gym Tracker" (container from ghcr.io)
   HA app / browser        ──ingress────▶    uvicorn + FastAPI ─ SQLite /data/gym.db (WAL)
-                                              └ static/ (index.html, app.js, style.css)
+                                              └ static/ (index.html, core/train/food/app.js, style.css)
 GitHub: filipe-oliveiraa/gym-tracker ── CI ──▶ ghcr.io/filipe-oliveiraa/gym-tracker-aarch64:<version>
                                                   ▲ Supervisor pulls on install/update
 ```
@@ -22,10 +22,21 @@ GitHub: filipe-oliveiraa/gym-tracker ── CI ──▶ ghcr.io/filipe-oliveira
 | `gym/config.yaml` | Add-on definition: version, image, ingress, port 8099, options, backup hooks |
 | `gym/Dockerfile` | `python:3.12-alpine`, tzdata, jq, tailscale, FastAPI, uvicorn; healthcheck `/healthz` |
 | `gym/run.sh` | Entrypoint: optional Tailscale node + HTTPS, then uvicorn |
-| `gym/app/main.py` | API and page serving (gzip, long cache for `/static`, version stamped into asset URLs) |
+| `gym/app/main.py` | Wires everything: FastAPI app, network guard (`lan_access`), gzip, `/static` with long cache, pages (`/`, version stamped into asset URLs), OpenAPI and Swagger UI, then the routers below |
+| `gym/app/core.py` | Shared helpers, no routes: database access (`conn`, `q`, `q1`, `ex`, `_lock`), `API_VERSION`, `now`, users and notify services, e1RM and volume, snapshots, text normalising, exercise row formatting |
+| `gym/app/training.py` | Training logic shared by routers, no routes: last session per machine, prefill (`add_exercise_to`), RIR plans, double progression (`progression`, `next_weight`), records, the workout view (`workout_full`) |
+| `gym/app/exercises.py` | Router: exercise catalogue, machines, per-person stats and records |
+| `gym/app/routines.py` | Router: routines, rep ranges, order (= rotation) |
+| `gym/app/workouts.py` | Router: workouts, their exercises (machine, note, superset) and sets |
+| `gym/app/progress.py` | Router: Home summary, CSV exports |
+| `gym/app/data.py` | Router: `export.json`, bulk import and undo (dry run, snapshot, batches) |
+| `gym/app/nutrition.py` | Router: foods, Open Food Facts (budget and cache), search ranking, favourites, recipes, daily log, goals, suggestions, history |
+| `gym/app/cardio.py` | Router: cardio sessions and the weekly goal |
+| `gym/app/rest.py` | Router: rest-over push through the HA companion app |
+| `gym/app/system.py` | Router: `/api/config`, `/healthz`, HTTPS address discovery |
 | `gym/app/db.py` | Schema, seed exercises, versioned migrations (`PRAGMA user_version`) |
 | `gym/app/backup.py` | Pre-backup checkpoint and snapshot |
-| `gym/app/static/` | The whole frontend: one HTML, one CSS, one JS file, icons, manifest |
+| `gym/app/static/` | The whole frontend: one HTML, one CSS, icons, manifest and four classic scripts loaded in order, sharing one global scope (no modules, no build step): `core.js` (helpers, API client, outbox, sheets, rest timer, plate calculator), `train.js` (Home, Train, workout, routines, cardio, Progress, Me), `food.js` (Food day and week, search, scanner, favourites, recipes), `app.js` (router and start, loaded last) |
 | `gym/app/static/vendor/zxing-wasm/` | zxing-wasm 3.1 (zxing-cpp in WebAssembly; MIT/Apache-2.0) for barcodes, loaded only when scanning |
 | `gym/app/static/vendor/swagger-ui/` | Swagger UI 5 (vendored from npm `swagger-ui-dist`, Apache-2.0) for `/api/docs` |
 | `tests/test_api.py` | API tests (pytest, TestClient, temp data dir) |
@@ -45,7 +56,7 @@ Users are plain names from the add-on options, stored as text on rows. Renaming 
 - HTTPS (optional, needs a Tailscale auth key in the add-on options): `run.sh` starts `tailscaled` in userspace mode (no TUN, no extra privileges, state in `/data/tailscale`), logs in as node `gym` with `tag:gym`, and `tailscale serve` proxies `https://gym.<tailnet>.ts.net` (443, Tailscale certificate) to the app. No Funnel. The tailnet policy limits `tag:gym` to members on 443. `/api/config` returns `https_url` and Home and Me link to it when opened over HTTP. Without a key the add-on behaves as before.
 - `lan_access: false` (add-on option): a middleware answers 403 to anything not from loopback (Tailscale serve, healthcheck), the Supervisor network 172.30.32.0/23 (ingress, other add-ons such as Terminal used by Claude's ops) or Tailscale addresses.
 - Network: no auth on port 8099 (tailnet and home LAN). Ingress is protected by HA login.
-- No service worker: it needs HTTPS and the app is served over plain HTTP on the tailnet. Offline tolerance comes from the outbox in `app.js` instead.
+- No service worker: it needs HTTPS and the app is served over plain HTTP on the tailnet. Offline tolerance comes from the outbox in `core.js` instead.
 
 ## Rest push
 `homeassistant_api: true` gives the add-on `SUPERVISOR_TOKEN`; `POST /api/rest/push` schedules an asyncio task that calls `notify.<service>` through `http://supervisor/core/api/services/notify/...` at the end of the rest (`DELETE` cancels). The page schedules it with `navigator.sendBeacon` on `visibilitychange`/`pagehide` and cancels it when visible again. Pending pushes live in memory: an add-on restart drops them (acceptable for a 2 minute timer).
@@ -63,3 +74,10 @@ See `api.md`. `/api/openapi.json` adds a `servers` entry with the ingress prefix
 3. `e2e`: Playwright Chromium, `tests/e2e.py`, screenshots uploaded as an artifact.
 4. `release` (main only, after the others; also manual with a forced bump): `tools/release.py` reads commits since the last `v*` tag and picks the bump (`feat` minor, `fix`/`perf` patch, `!`/`BREAKING CHANGE` major, minor while 0.x). If there is one: build linux/arm64 and push `:<version>` and `:latest` to GHCR, then commit `chore(release): vX.Y.Z [skip ci]` with the new `config.yaml` version and generated CHANGELOG section, tag `vX.Y.Z`, create the GitHub release. The bot's push does not trigger CI again.
 Version tags start at v0.1.0; `gym/config.yaml` on `main` is always the released version, which is what Home Assistant reads.
+
+## Code layout rules
+- Dependencies only point down: `main` imports the routers, routers import `training` and `core`, `training` imports `core`, `core` imports `db`. `data` also uses `routines.list_routines`. No router imports another router otherwise.
+- A new area gets its own router module, listed in the `for _r in (...)` line of `main.py` (that order is the order in the API docs).
+- Shared logic goes to `training.py` (workouts) or stays in its router (food); `core.py` only holds what every area needs.
+- Tests import the app from scratch for each test (`fresh_app()` in `tests/test_api.py`), because modules keep state (database connection, Open Food Facts cache). Patch functions where they live: `nutrition.off_get_json`, `rest.ha_notify`.
+- Frontend files share globals, so a name must be defined in an earlier file or used only inside functions that run after start. `node --check` runs on every file in CI; `tests/e2e.py` fails on any page error.

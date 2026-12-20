@@ -49,3 +49,6 @@ The app could raise weights by itself when a set hits the top of its rep range, 
 
 ## Cardio is logged by hand
 The protocol asks for cardio twice a week. Apple Health is not reachable from a web app, so sessions are logged by hand (type, minutes, average heart rate), with a weekly count against a goal stored per person in `user_settings`.
+
+## One module per area, plain scripts in the frontend
+`main.py` and `app.js` had grown to about 1900 and 1700 lines. The backend is now one FastAPI router per area plus two shared modules (`core`, `training`), split mechanically by top-level definition, so the behaviour could not drift: the generated OpenAPI document was identical before and after, path order included. The frontend became four classic scripts sharing one global scope instead of ES modules: no imports to maintain, no build step, and the split is a straight cut of the old file (every line kept). ES modules would be cleaner but every helper would need explicit imports and exports, a much larger and riskier change for no user benefit.

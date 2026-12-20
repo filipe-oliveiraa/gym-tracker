@@ -1,0 +1,309 @@
+"use strict";
+// Gym Tracker frontend, part 1 of 4: shared helpers. Vanilla JS, no build step, no network dependencies.
+// Files load in order (core, train, food, app) as classic scripts and share one global scope.
+// Relative URLs everywhere so it works on the direct port and under Home Assistant ingress.
+// Logging principles: last session pre-fills every set, one tap completes a set and starts the rest
+// timer, records are flagged the moment they happen, nothing is lost if the app is closed mid-workout.
+
+const $ = (s, el = document) => el.querySelector(s);
+const view = $("#view");
+const S = { user: localStorage.getItem("gym.user"), config: null, exercises: null };
+const U = () => encodeURIComponent(S.user);
+
+// ---------- helpers ----------
+async function api(path, opts = {}) {
+  let res;
+  try {
+    res = await fetch("api/" + path, {
+      method: opts.method || "GET",
+      headers: opts.body ? { "Content-Type": "application/json" } : {},
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch (e) {
+    const err = new Error("no connection to the Pi");
+    err.network = true;
+    throw err;
+  }
+  if (!res.ok) {
+    let msg = `${res.status} ${res.statusText}`;
+    try { msg = (await res.json()).detail || msg; } catch (e) { /* not json */ }
+    throw new Error(typeof msg === "string" ? msg : "Invalid input");
+  }
+  return res.json();
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// iOS shows a comma on the decimal keypad in Portuguese locales
+const parseNum = (v) => { const n = parseFloat(String(v).replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : 0; };
+const num = (n) => (Math.round(n * 100) / 100).toLocaleString("en", { maximumFractionDigits: 2, useGrouping: false });
+const kg = (n) => num(n) + " kg";
+const e1rm = (w, r) => (r <= 0 || w <= 0 ? 0 : r === 1 || r > 12 ? w : Math.round(w * (1 + r / 30) * 10) / 10);
+const fmtDate = (iso) => {
+  const d = new Date(iso);
+  const opts = { weekday: "short", day: "numeric", month: "short" };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return d.toLocaleDateString("en-GB", opts);
+};
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const mins = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 60000));
+const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`);
+const load = (w) => (w > 0 ? num(w) : "BW");
+const repsText = (s) => (s.reps_r != null ? `${s.reps}/${s.reps_r}` : `${s.reps}`);
+// "W" warm-up, "↓" drop set, "@2" = 2 reps in reserve
+const setsText = (sets) => sets.map((s) => `${s.kind === "warmup" ? "W " : s.kind === "drop" ? "↓" : ""}${load(s.weight)}×${repsText(s)}${s.rir != null ? ` @${s.rir}` : ""}`).join("   ");
+const effReps = (s) => (s.reps_r != null ? Math.min(s.reps, s.reps_r) : s.reps);
+// How the weight is read, shown under the exercise name
+const loadHint = (e) => [e.weight_mode === "each" ? (e.equipment === "Dumbbell" ? "kg per dumbbell" : "kg per side") : "",
+  e.unilateral ? "one side at a time, left and right reps" : ""].filter(Boolean).join(", ");
+const ago = (iso) => {
+  const d = Math.round((Date.now() - new Date(iso)) / 86400000);
+  return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 14 ? `${d} days ago` : fmtDate(iso);
+};
+
+// ---------- outbox: set edits that could not reach the Pi are kept and re-sent ----------
+// Only network failures are queued (the server never saw them). HTTP errors are real rejections and roll back.
+const Outbox = {
+  key: "gym.outbox",
+  all() { try { return JSON.parse(localStorage.getItem(this.key) || "{}"); } catch (e) { return {}; } },
+  save(o) { localStorage.setItem(this.key, JSON.stringify(o)); this.badge(); },
+  put(sid, body) { const o = this.all(); o[sid] = { ...(o[sid] || {}), ...body }; this.save(o); },
+  size() { return Object.keys(this.all()).length; },
+  badge() {
+    const n = this.size(), el = $("#sync");
+    el.classList.toggle("hidden", !n);
+    el.textContent = `${n} change${n > 1 ? "s" : ""} waiting for connection`;
+  },
+  async flush() {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      for (const [sid, body] of Object.entries(this.all())) {
+        try {
+          await api(`sets/${sid}`, { method: "PATCH", body });
+        } catch (e) {
+          if (e.network) break;               // still offline, try later
+          console.warn("Dropped rejected change", sid, e);  // set deleted meanwhile, etc.
+        }
+        const o = this.all(); delete o[sid]; this.save(o);
+      }
+    } finally { this.busy = false; }
+  },
+};
+// PATCH a set; on a network failure queue it and report success-ish so the UI stays as the user left it
+async function patchSet(sid, body) {
+  try {
+    if (Outbox.size()) await Outbox.flush();
+    if (Outbox.all()[sid]) { Outbox.put(sid, body); return { queued: true, prs: [] }; }
+    return await api(`sets/${sid}`, { method: "PATCH", body });
+  } catch (e) {
+    if (!e.network) throw e;
+    Outbox.put(sid, body);
+    return { queued: true, prs: [] };
+  }
+}
+window.addEventListener("online", () => Outbox.flush());
+setInterval(() => { if (Outbox.size()) Outbox.flush(); }, 10000);
+
+function toast(msg, record) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.toggle("record", !!record);
+  t.classList.remove("hidden");
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.add("hidden"), record ? 3500 : 2500);
+}
+function fail(e) { console.error(e); toast("Not saved: " + e.message + ". Check the connection and try again."); }
+
+function openSheet(html) {
+  const sh = $("#sheet");
+  sh.innerHTML = `<div class="sheet-body">${html}</div>`;
+  sh.classList.remove("hidden");
+  return sh;
+}
+function closeSheet() { const sh = $("#sheet"); sh.classList.add("hidden"); sh.innerHTML = ""; sh.onclick = null; }
+
+async function exercises(force) {
+  if (!S.exercises || force) S.exercises = await api(`exercises?user=${U()}`);
+  return S.exercises;
+}
+
+// Keep the screen on while a workout is open (Safari 16.4+; silently ignored elsewhere)
+const Wake = {
+  lock: null,
+  async on() { try { if ("wakeLock" in navigator && !this.lock) this.lock = await navigator.wakeLock.request("screen"); } catch (e) { /* not allowed */ } },
+  off() { try { this.lock?.release(); } catch (e) { /* ignore */ } this.lock = null; },
+};
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Wake.wanted) { Wake.lock = null; Wake.on(); } });
+
+// Exercise picker: resolves with an exercise object or null
+function pickExercise(exclude = []) {
+  return new Promise(async (resolve) => {
+    let all;
+    try { all = (await exercises()).filter((e) => !exclude.includes(e.id)); } catch (e) { fail(e); return resolve(null); }
+    const sh = openSheet(`
+      <div class="spread"><h1 style="margin:0">Add exercise</h1><button class="btn-link" data-x>Cancel</button></div>
+      <input id="ex-q" type="search" placeholder="Search, or type a new name" autocomplete="off" style="margin:14px 0 4px">
+      <div id="ex-list"></div>`);
+    const body = sh.querySelector(".sheet-body");
+    const done = (v) => { closeSheet(); resolve(v); };
+    sh.onclick = (ev) => { if (ev.target === sh) done(null); };
+    const render = () => {
+      const raw = $("#ex-q", sh).value.trim();
+      const qv = raw.toLowerCase();
+      const hits = all.filter((e) => !qv || e.name.toLowerCase().includes(qv) || e.muscle.toLowerCase().includes(qv));
+      hits.sort((a, b) => (b.last_used || "").localeCompare(a.last_used || "") || a.name.localeCompare(b.name));
+      const exact = all.some((e) => e.name.toLowerCase() === qv);
+      $("#ex-list", sh).innerHTML = (qv && !exact ? `<button class="pick" data-new><b>Create "${esc(raw)}"</b></button>` : "") +
+        hits.slice(0, 80).map((e) => `<button class="pick" data-id="${e.id}"><div>${esc(e.name)}</div>
+          <div class="item-sub">${esc(e.muscle)}, ${esc(e.equipment.toLowerCase())}${e.last_used ? `, last ${ago(e.last_used)}` : ""}</div></button>`).join("");
+    };
+    render();
+    $("#ex-q", sh).oninput = render;
+    body.onclick = async (ev) => {
+      const b = ev.target.closest("button");
+      if (!b) return;
+      if (b.hasAttribute("data-x")) return done(null);
+      if (b.dataset.id) return done(all.find((e) => e.id == b.dataset.id));
+      if (b.hasAttribute("data-new")) {
+        const name = $("#ex-q", sh).value.trim();
+        const muscles = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Quads", "Hamstrings", "Glutes", "Calves", "Core", "Cardio", "Other"];
+        const equip = ["Barbell", "Dumbbell", "Machine", "Cable", "Bodyweight", "Other"];
+        body.innerHTML = `<h1>${esc(name)}</h1>
+          <label class="field">Main muscle<select id="m">${muscles.map((m) => `<option>${m}</option>`).join("")}</select></label>
+          <label class="field" style="margin-top:12px">Equipment<select id="q">${equip.map((m) => `<option>${m}</option>`).join("")}</select></label>
+          <label class="field" style="margin-top:12px">Weight you enter<select id="wm"><option value="total">Total (bar and plates, machine stack)</option><option value="each">Per dumbbell or per side</option></select></label>
+          <label class="field" style="margin-top:12px">Sides<select id="uni"><option value="0">Both together</option><option value="1">One side at a time (left and right reps)</option></select></label>
+          <button class="btn btn-primary btn-block btn-big" id="mk" style="margin-top:22px">Create exercise</button>
+          <button class="btn btn-link btn-block" data-x>Cancel</button>`;
+        $("#q", sh).onchange = (ev) => { $("#wm", sh).value = ev.target.value === "Dumbbell" ? "each" : "total"; };
+        $("#mk", sh).onclick = async () => {
+          try {
+            const e = await api("exercises", { method: "POST", body: { name, muscle: $("#m", sh).value, equipment: $("#q", sh).value,
+              weight_mode: $("#wm", sh).value, unilateral: $("#uni", sh).value === "1", user: S.user } });
+            await exercises(true);
+            done(e);
+          } catch (err) { fail(err); }
+        };
+      }
+    };
+  });
+}
+
+// ---------- rest timer (survives reloads; drains left to right) ----------
+// Short beep when rest is over. iOS only allows audio after a tap, so the context is unlocked on the first touch.
+const Beep = {
+  ctx: null,
+  unlock() { try { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); this.ctx.resume(); } catch (e) { /* no audio */ } },
+  play() {
+    if (!this.ctx) return;
+    try {
+      [0, 0.25].forEach((t) => {
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain(), at = this.ctx.currentTime + t;
+        o.frequency.value = 880; o.connect(g); g.connect(this.ctx.destination);
+        g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.4, at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.18);
+        o.start(at); o.stop(at + 0.2);
+      });
+    } catch (e) { /* ignore */ }
+  },
+};
+document.addEventListener("touchstart", () => Beep.unlock(), { once: true, passive: true });
+document.addEventListener("click", () => Beep.unlock(), { once: true });
+
+// Rest over while the phone is locked or in another app: the Pi sends an HA push at the end of the rest.
+// Scheduled when the page goes to the background, cancelled when it comes back.
+const Push = {
+  pending: false,
+  on() { return S.config?.push_users?.includes(S.user); },
+  schedule() {
+    if (!this.on() || !Rest.end || Rest.end - Date.now() < 3000) return;
+    const body = new Blob([JSON.stringify({ user: S.user, end_ms: Rest.end, label: Rest.label })], { type: "application/json" });
+    this.pending = navigator.sendBeacon ? navigator.sendBeacon("api/rest/push", body) : (fetch("api/rest/push", { method: "POST", body, keepalive: true }), true);
+  },
+  cancel() {
+    if (!this.pending) return;
+    this.pending = false;
+    fetch(`api/rest/push?user=${encodeURIComponent(S.user)}`, { method: "DELETE", keepalive: true }).catch(() => {});
+  },
+};
+document.addEventListener("visibilitychange", () => (document.hidden ? Push.schedule() : Push.cancel()));
+window.addEventListener("pagehide", () => Push.schedule());
+
+const Rest = {
+  end: Number(localStorage.getItem("gym.restEnd")) || 0,
+  total: Number(localStorage.getItem("gym.restTotal")) || 120,
+  ex: localStorage.getItem("gym.restEx"),
+  label: localStorage.getItem("gym.restLabel") || "",
+  save() {
+    localStorage.setItem("gym.restEnd", this.end); localStorage.setItem("gym.restTotal", this.total);
+    localStorage.setItem("gym.restEx", this.ex || ""); localStorage.setItem("gym.restLabel", this.label);
+  },
+  // Rest length per exercise: what you last adjusted it to wins over the routine's value
+  forEx(exId, fallback) { return Number(localStorage.getItem(`gym.rest.${exId}`)) || fallback || 120; },
+  start(seconds, exId, label) {
+    if (!seconds) return;
+    this.ex = exId; this.label = label || "";
+    this.total = seconds; this.end = Date.now() + seconds * 1000; this.buzzed = false; this.save(); this.tick();
+  },
+  add(s) {
+    const left = Math.max(0, this.end - Date.now()) / 1000 + s;
+    if (left <= 0) return this.stop();
+    this.end = Date.now() + left * 1000; this.buzzed = false;
+    this.total = Math.max(15, this.total + s);  // the planned rest, remembered for this exercise
+    if (this.ex) localStorage.setItem(`gym.rest.${this.ex}`, this.total);
+    this.save(); this.tick();
+  },
+  stop() { this.end = 0; localStorage.removeItem("gym.restEnd"); Push.cancel(); this.tick(); },
+  tick() {
+    const el = $("#rest");
+    const left = Math.ceil((this.end - Date.now()) / 1000);
+    if (!this.end || left < -20) { el.classList.add("hidden"); if (this.end) this.stop(); return; }
+    el.classList.remove("hidden");
+    el.classList.toggle("over", left <= 0);
+    $("#rest-fill").style.transform = `scaleX(${Math.max(0, left / this.total)})`;
+    $("#rest-left").textContent = left <= 0 ? "Go" : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    $("#rest-next").textContent = this.label;
+    if (left <= 0 && !this.buzzed) { this.buzzed = true; Beep.play(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
+  },
+};
+setInterval(() => Rest.tick(), 250);
+$("#rest").onclick = (ev) => {
+  const v = ev.target.closest("button")?.dataset.rest;
+  if (v === "skip") Rest.stop(); else if (v) Rest.add(Number(v));
+};
+
+// ---------- plate calculator ----------
+const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
+const PLATE_COLOR = { 25: "var(--red)", 20: "var(--blue)", 15: "var(--yellow)", 10: "var(--green)", 5: "var(--chalk)", 2.5: "var(--dust)", 1.25: "var(--dust)" };
+function platesFor(total, bar) {
+  let side = Math.max(0, (total - bar) / 2);
+  const out = [];
+  for (const p of PLATES) while (side >= p - 1e-9) { out.push(p); side = Math.round((side - p) * 1000) / 1000; }
+  return { out, rest: side * 2 };
+}
+function plateSheet(weight, perSide = false) {
+  // perSide: the exercise is logged as plates on each side (weight_mode "each"), the bar not included
+  let bar = Number(localStorage.getItem("gym.bar")) || 20;
+  const sh = openSheet("");
+  const body = sh.querySelector(".sheet-body");
+  sh.onclick = (ev) => { if (ev.target === sh) closeSheet(); };
+  const render = () => {
+    const total = perSide ? bar + 2 * (weight || 0) : weight;
+    const { out, rest } = platesFor(total, bar);
+    body.innerHTML = `<div class="spread"><h1 style="margin:0">Plates</h1><button class="btn-link" data-x>Close</button></div>
+      <label class="field" style="margin-top:14px">${perSide ? "Plates on each side, kg" : "Total weight, kg"}<input id="pw" inputmode="decimal" value="${weight ? num(weight) : ""}"></label>
+      ${perSide ? `<p class="small muted">With the bar: ${kg(total)} in total</p>` : ""}
+      <div class="seg" style="margin-top:12px">${[20, 15, 10].map((b) => `<button data-bar="${b}" class="${b === bar ? "on" : ""}">${b} kg bar</button>`).join("")}</div>
+      <h2>Each side</h2>
+      ${total < bar ? `<p class="muted">Lighter than the bar.</p>` : out.length ? `<div class="plates">${out.map((p) =>
+        `<span class="plate-chip" style="--c:${PLATE_COLOR[p]};--h:${40 + p * 2.4}px;--t:${[15, 5, 2.5, 1.25].includes(p) ? "var(--iron)" : "#fff"}">${num(p)}</span>`).join("")}</div>
+        <p class="muted" style="margin-top:10px">${out.map(num).join(" + ")} kg per side</p>` : `<p class="muted">Just the bar.</p>`}
+      ${rest > 0.001 ? `<p class="muted">${kg(rest)} can't be made with standard plates.</p>` : ""}`;
+    $("#pw", body).oninput = (ev) => { weight = parseNum(ev.target.value); const pos = ev.target.selectionStart; render(); const i = $("#pw", body); i.focus(); i.setSelectionRange(pos, pos); };
+  };
+  body.onclick = (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.hasAttribute("data-x")) return closeSheet();
+    if (b.dataset.bar) { bar = Number(b.dataset.bar); localStorage.setItem("gym.bar", bar); render(); }
+  };
+  render();
+}
