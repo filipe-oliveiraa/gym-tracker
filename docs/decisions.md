@@ -34,3 +34,9 @@ Filipe does some cable exercises on a big tower or, when it is busy, on a small 
 
 ## Home is a summary, Train is where you train
 The first layout put starting workouts, routines and food on Home, with History, Exercises and Routines as tabs. Filipe found it unclear where to log a workout. Now: Home (today at a glance, next routine one tap away), Train (start, and days with ‹ › like Food), Food, Progress (History and Exercises), Me. Routines live under Train. The next routine is derived from the last workout (by routine id, or by name for imported ones), so there is no extra state to keep.
+
+## Food search searches Open Food Facts by itself, within a budget
+Filipe wanted search to behave like MyFitnessPal: type and see everything, no extra button. Open Food Facts allows 10 searches a minute per IP and the Pi is one IP for the household, so the client searches online only after a 0.9 s pause and once per term, and the server enforces 8 per minute and caches each term for an hour. Over budget the answer is local results, never an error. This reverses the earlier "explicit action only" rule.
+
+## Recipes are foods
+A recipe is a `foods` row (`source` `recipe`) with its ingredients in `recipe_items`; its values per 100 g are computed when it is saved, from the raw ingredients and the cooked weight if given. Logging, search, favourites and exports need no special case. Editing a recipe changes past entries, like editing a food.

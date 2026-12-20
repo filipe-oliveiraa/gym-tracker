@@ -9,7 +9,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | Format | JSON in and out, except `/api/export.csv` |
 | Times | ISO 8601. Stored and returned in UTC. Input without a timezone is read as the Pi's local time (Europe/Lisbon) |
 | Units | kg, as the exercise's `weight_mode` says (`total`, or `each` = per dumbbell/side). `weight: 0` means bodyweight. Unilateral exercises (`unilateral: 1`) use `reps` for the left side and `reps_r` for the right |
-| Versioning | `info.version` in the schema (now 1.8.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
+| Versioning | `info.version` in the schema (now 1.9.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
 | Rate limits, pagination | None, except `limit`/`offset` on `GET /api/workouts` |
 
 ## Errors

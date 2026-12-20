@@ -184,6 +184,24 @@ MIGRATIONS: list[tuple[int, str]] = [
         ALTER TABLE exercises ADD COLUMN variants TEXT NOT NULL DEFAULT '';
         ALTER TABLE workout_exercises ADD COLUMN variant TEXT NOT NULL DEFAULT ''
     """),
+    # Food favourites (per person, with an optional category) and recipes (a food made of other foods)
+    (10, """
+        CREATE TABLE IF NOT EXISTS food_favorites (
+            user TEXT NOT NULL,
+            food_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
+            category TEXT NOT NULL DEFAULT '',
+            created_at TEXT,
+            PRIMARY KEY (user, food_id)
+        );
+        CREATE TABLE IF NOT EXISTS recipe_items (
+            recipe_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL,
+            food_id INTEGER NOT NULL REFERENCES foods(id),
+            grams REAL NOT NULL,
+            PRIMARY KEY (recipe_id, position)
+        );
+        ALTER TABLE foods ADD COLUMN cooked_g REAL
+    """),
 ]
 
 

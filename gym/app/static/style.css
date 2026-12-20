@@ -5,6 +5,8 @@
   --iron: #1b222c; --steel: #242d3a; --rubber: #2f3a49; --seam: #3a4658;
   --chalk: #edebe6; --dust: #8c97a8;
   --blue: #2e6fd8; --green: #2ba84a; --yellow: #f2c230; --red: #d93a3a;
+  /* macros, as in most nutrition apps: protein orange, carbs cyan, fat purple; calories keep blue */
+  --protein: #f0a03c; --carbs: #2ec4d6; --fat: #9d6bf2;
   --font: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
   --tap: 44px;
@@ -165,6 +167,15 @@ textarea { font: inherit; color: var(--chalk); background: var(--rubber); border
 .macro-kcal .macro-bar { height: 14px; }
 .macro-bar .now { background: var(--blue); }
 .macro-bar .add { background: var(--blue); opacity: .45; transition: width .12s; }
+.macro[data-macro="protein"] { --m: var(--protein); }
+.macro[data-macro="carbs"] { --m: var(--carbs); }
+.macro[data-macro="fat"] { --m: var(--fat); }
+.macro[data-macro="protein"] .macro-bar > div, .macro[data-macro="carbs"] .macro-bar > div,
+.macro[data-macro="fat"] .macro-bar > div { background: var(--m); }
+.macro[data-macro="protein"] .macro-label::before, .macro[data-macro="carbs"] .macro-label::before,
+.macro[data-macro="fat"] .macro-label::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--m); margin-right: 8px; vertical-align: 1px; }
+.mp { color: var(--protein); } .mc { color: var(--carbs); } .mf { color: var(--fat); }
 /* Over a goal is information, not a failure: same colours, the text says "over". No red, no streaks. */
 .macro .arrow { color: var(--dust); }
 .macro .over { color: var(--chalk); font-weight: 700; }
@@ -209,3 +220,10 @@ details summary { cursor: pointer; padding: 8px 0; }
 .item.is-next { border-left: 3px solid var(--blue); padding-left: 12px; }
 .seg a { flex: 1; min-height: 36px; display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--dust); border-radius: 9px; text-decoration: none; }
 .seg a.on { background: var(--steel); color: var(--chalk); }
+
+.food-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--seam); }
+.food-row .pick { flex: 1; min-width: 0; border-bottom: 0; }
+.food-row .quick-add { flex: none; min-height: 44px; white-space: nowrap; }
+.food-row input.grams { width: 72px; flex: none; text-align: center; }
+.chips-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
+.star { color: var(--yellow); }

@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -19,7 +20,7 @@ from pydantic import BaseModel, Field
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "1.8.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "1.9.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 TAGS = [
     {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
     {"name": "Exercises", "description": "Shared exercise catalogue and per-person statistics."},
@@ -1275,8 +1276,143 @@ def food_with_usage(f, user):
         u = q1("""SELECT COUNT(*) AS times, MAX(logged_at) AS last_at,
                          (SELECT grams FROM food_logs WHERE user = ? AND food_id = ? ORDER BY id DESC LIMIT 1) AS last_grams
                   FROM food_logs WHERE user = ? AND food_id = ?""", (user, f["id"], user, f["id"]))
-        f = {**f, **u}
+        fav = q1("SELECT category FROM food_favorites WHERE user = ? AND food_id = ?", (user, f["id"]))
+        f = {**f, **u, "favorite": fav is not None, "category": fav["category"] if fav else ""}
     return f
+
+
+# ---------- favourites, suggestions, recipes ----------
+
+class FavoriteIn(BaseModel):
+    user: str
+    category: str = Field("", max_length=30, description="Free text, e.g. 'Protein'; empty = no category")
+
+
+@app.put("/api/foods/{food_id}/favorite", tags=["Nutrition"], summary="Add a food to favourites (or change its category)")
+def set_favorite(food_id: int, body: FavoriteIn):
+    check_user(body.user)
+    if not q1("SELECT id FROM foods WHERE id = ?", (food_id,)):
+        raise HTTPException(404)
+    ex("""INSERT INTO food_favorites(user, food_id, category, created_at) VALUES (?,?,?,?)
+          ON CONFLICT(user, food_id) DO UPDATE SET category = excluded.category""",
+       (body.user, food_id, body.category.strip(), now()))
+    return food_with_usage(q1("SELECT * FROM foods WHERE id = ?", (food_id,)), body.user)
+
+
+@app.delete("/api/foods/{food_id}/favorite", tags=["Nutrition"], summary="Remove a food from favourites")
+def unset_favorite(food_id: int, user: str):
+    check_user(user)
+    ex("DELETE FROM food_favorites WHERE user = ? AND food_id = ?", (user, food_id))
+    return {"ok": True}
+
+
+@app.get("/api/foods/favorites", tags=["Nutrition"], summary="Favourite foods, grouped by category")
+def list_favorites(user: str):
+    """Most used first inside each category. `categories` lists the categories in use, for pickers."""
+    check_user(user)
+    rows = q("""SELECT f.* FROM food_favorites v JOIN foods f ON f.id = v.food_id WHERE v.user = ?
+                ORDER BY v.category COLLATE NOCASE, f.name COLLATE NOCASE""", (user,))
+    foods = sorted((food_with_usage(r, user) for r in rows), key=lambda f: (f["category"].lower(), -f["times"]))
+    return {"categories": sorted({f["category"] for f in foods if f["category"]}, key=str.lower), "foods": foods}
+
+
+@app.get("/api/nutrition/suggestions", tags=["Nutrition"], summary="What you usually eat at this meal")
+def meal_suggestions(user: str, meal: str, day: str | None = None, limit: int = 8):
+    """Foods this person logged most often at this meal in the last 90 days, with the usual amount (the most
+    frequent one). Foods already logged in that meal on `day` are left out."""
+    check_user(user)
+    if meal not in MEALS:
+        raise HTTPException(422, f"meal must be one of {', '.join(MEALS)}")
+    since = (datetime.now(UTC) - timedelta(days=90)).date().isoformat()
+    taken = {r["food_id"] for r in q("SELECT food_id FROM food_logs WHERE user = ? AND day = ? AND meal = ?",
+                                     (user, day, meal))} if day else set()
+    rows = q("""SELECT food_id, COUNT(*) AS n, MAX(id) AS last FROM food_logs WHERE user = ? AND meal = ? AND day >= ?
+                GROUP BY food_id ORDER BY n DESC, last DESC""", (user, meal, since))
+    out = []
+    for r in rows:
+        if r["food_id"] in taken:
+            continue
+        usual = q1("""SELECT grams FROM food_logs WHERE user = ? AND meal = ? AND food_id = ?
+                      GROUP BY grams ORDER BY COUNT(*) DESC, MAX(id) DESC LIMIT 1""", (user, meal, r["food_id"]))
+        f = food_with_usage(q1("SELECT * FROM foods WHERE id = ?", (r["food_id"],)), user)
+        out.append({**f, "times_at_meal": r["n"], "usual_grams": usual["grams"]})
+        if len(out) >= limit:
+            break
+    return out
+
+
+class RecipeItem(BaseModel):
+    food_id: int
+    grams: float = Field(gt=0, le=10000)
+
+
+class RecipeIn(BaseModel):
+    user: str
+    name: str = Field(min_length=1, max_length=120)
+    items: list[RecipeItem] = Field(min_length=1, max_length=40)
+    cooked_g: float | None = Field(None, gt=0, le=20000,
+                                   description="Weight of the finished dish; default = sum of the ingredients")
+    serving_g: float | None = Field(None, gt=0, le=5000, description="Usual portion")
+
+
+def save_recipe(rid, body):
+    total = sum(i.grams for i in body.items)
+    weight = body.cooked_g or total
+    sums = dict.fromkeys(NUTRIENTS, 0.0)
+    known = dict.fromkeys(NUTRIENTS, True)
+    for i in body.items:
+        f = q1("SELECT * FROM foods WHERE id = ?", (i.food_id,))
+        if not f:
+            raise HTTPException(422, f"Unknown food {i.food_id}")
+        if f["id"] == rid or q1("SELECT 1 FROM recipe_items WHERE recipe_id = ? AND food_id = ?", (i.food_id, rid)):
+            raise HTTPException(422, "A recipe cannot contain itself")
+        for n in NUTRIENTS:
+            if f[n] is None:
+                known[n] = False
+            else:
+                sums[n] += f[n] * i.grams / 100
+    per100 = {n: (round(sums[n] * 100 / weight, 2) if known[n] else None) for n in NUTRIENTS}
+    ex("""UPDATE foods SET name = ?, kcal = ?, protein = ?, carbs = ?, fat = ?, fiber = ?, sugar = ?, salt = ?,
+                          serving_g = ?, cooked_g = ?, updated_at = ? WHERE id = ?""",
+       (body.name.strip(), min(per100["kcal"] or 0, 900), per100["protein"] or 0, per100["carbs"] or 0, per100["fat"] or 0,
+        per100["fiber"], per100["sugar"], per100["salt"], body.serving_g, body.cooked_g, now(), rid))
+    ex("DELETE FROM recipe_items WHERE recipe_id = ?", (rid,))
+    for pos, i in enumerate(body.items):
+        ex("INSERT INTO recipe_items(recipe_id, position, food_id, grams) VALUES (?,?,?,?)", (rid, pos, i.food_id, i.grams))
+    return recipe_full(rid, body.user)
+
+
+def recipe_full(rid, user=None):
+    f = q1("SELECT * FROM foods WHERE id = ? AND source = 'recipe'", (rid,))
+    if not f:
+        raise HTTPException(404, "Recipe not found")
+    f["items"] = q("""SELECT r.food_id, r.grams, f.name, f.brand, f.unit, f.kcal, f.protein, f.carbs, f.fat
+                      FROM recipe_items r JOIN foods f ON f.id = r.food_id WHERE r.recipe_id = ? ORDER BY r.position""", (rid,))
+    return food_with_usage(f, user)
+
+
+@app.post("/api/recipes", tags=["Nutrition"], summary="Create a recipe")
+def create_recipe(body: RecipeIn):
+    """A recipe is a food (source `recipe`) whose values per 100 g come from its ingredients and the finished
+    weight. Log it like any food. Editing it changes past entries too, like editing a food."""
+    check_user(body.user)
+    with _lock:
+        rid = ex("INSERT INTO foods(source, name, unit, created_by, updated_at) VALUES ('recipe', ?, 'g', ?, ?)",
+                 (body.name.strip(), body.user, now()))
+        return save_recipe(rid, body)
+
+
+@app.get("/api/recipes/{rid}", tags=["Nutrition"], summary="A recipe with its ingredients")
+def get_recipe(rid: int, user: str | None = None):
+    return recipe_full(rid, user)
+
+
+@app.put("/api/recipes/{rid}", tags=["Nutrition"], summary="Change a recipe")
+def update_recipe(rid: int, body: RecipeIn):
+    check_user(body.user)
+    recipe_full(rid)
+    with _lock:
+        return save_recipe(rid, body)
 
 
 def norm(text):
@@ -1322,6 +1458,7 @@ def rank_foods(term, user, online_ids=()):
     t = norm(term.strip())
     words = t.split()
     joined = t.replace(" ", "")
+    fav_ids = {r["food_id"] for r in q("SELECT food_id FROM food_favorites WHERE user = ?", (user,))} if user else set()
     uses = {r["food_id"]: r["n"] for r in q("SELECT food_id, COUNT(*) AS n FROM food_logs WHERE user = ? GROUP BY food_id",
                                             (user,))} if user else {}
     scored = []
@@ -1347,7 +1484,9 @@ def rank_foods(term, user, online_ids=()):
             score += 60
         elif f" {t}" in f" {name}":
             score += 30
-        score += {"generic": 25, "custom": 15}.get(f["source"], 0)
+        score += {"generic": 25, "custom": 15, "recipe": 20}.get(f["source"], 0)
+        if fav_ids and f["id"] in fav_ids:
+            score += 40
         score += min(uses.get(f["id"], 0) * 20, 80)  # habits win after a few uses
         score -= len(name) / 8
         scored.append((score, {**f, "uses": uses.get(f["id"], 0)}))
@@ -1355,26 +1494,48 @@ def rank_foods(term, user, online_ids=()):
     return [f for _, f in scored]
 
 
+# Open Food Facts allows 10 searches per minute per IP. The app searches it by itself while you type (after a
+# pause), so the Pi keeps a budget of 8 per minute shared by everyone, and remembers each term for an hour.
+_off_calls: list[float] = []
+_off_cache: dict[str, tuple[float, list[int]]] = {}
+
+
+def off_allowed():
+    t = time.time()
+    _off_calls[:] = [x for x in _off_calls if t - x < 60]
+    if len(_off_calls) >= 8:
+        return False
+    _off_calls.append(t)
+    return True
+
+
 @app.get("/api/foods", tags=["Nutrition"], summary="Search foods (local, optionally Open Food Facts)")
 def search_foods(term: str = Query("", alias="q", max_length=80), user: str | None = None, online: bool = False,
                  limit: int = 30):
     """Without `q`: this person's most used foods. With `q`: local matches ranked by relevance (built-in generic
     foods and your own first, accent-insensitive, English names work too).
-    `online=true` also searches Open Food Facts (Portugal first) and caches the results; it is rate-limited
-    upstream (10 searches per minute), so call it on an explicit user action only."""
+    `online=true` also searches Open Food Facts (Portugal first) and caches the products. Upstream allows 10
+    searches per minute: the Pi keeps itself to 8 per minute and reuses a term's results for an hour; past the
+    budget it answers with local results only."""
     if user:
         check_user(user)
     found = []
-    if online and term.strip():
-        import urllib.parse
-        try:
-            data = off_get_json(OFF_SEARCH.format(q=urllib.parse.quote(term.strip())))
-            for p in data.get("products", [])[:20]:
-                f = off_to_food(p)
-                if f:
-                    found.append(upsert_food(f)["id"])
-        except Exception as e:  # noqa: BLE001  network errors must not break local search
-            raise HTTPException(502, f"Open Food Facts did not answer: {e}") from e
+    key = norm(term.strip())
+    if online and key:
+        cached = _off_cache.get(key)
+        if cached and time.time() - cached[0] < 3600:
+            found = cached[1]
+        elif off_allowed():
+            import urllib.parse
+            try:
+                data = off_get_json(OFF_SEARCH.format(q=urllib.parse.quote(term.strip())))
+                for p in data.get("products", [])[:20]:
+                    f = off_to_food(p)
+                    if f:
+                        found.append(upsert_food(f)["id"])
+                _off_cache[key] = (time.time(), found)
+            except Exception as e:  # noqa: BLE001  network errors must not break local search
+                raise HTTPException(502, f"Open Food Facts did not answer: {e}") from e
     if term.strip():
         rows = rank_foods(term, user, found)
     else:

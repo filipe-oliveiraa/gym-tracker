@@ -28,7 +28,7 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 ## 3. Rules
 - Bulk writes (import, undo, anything new of that kind): dry run by default, snapshot before writing, marked with a source/batch, undoable. To touch real data use the HA ops `gym()` helper (`docs/api.md`), dry run first and show Filipe the summary before writing.
 - The per-set loop (see the set, tick, rest, next set) must stay one tap with pre-filled values. Never add a dialog, confirmation or extra field to it; `tests/e2e.py` covers it.
-- Open Food Facts: call it only on an explicit user action (scan, "Search online"), never on keystrokes or in loops (10 searches/minute per IP). Tests use the `off` fixture that replaces `off_get_json`; never hit the network in tests.
+- Open Food Facts allows 10 searches/minute per IP. The food search calls it by itself only after a typing pause, once per term, and the server enforces a budget of 8/minute plus a 1 h cache per term (`off_allowed`, `_off_cache`): never bypass them, never call it in loops. Tests use the `off` fixture that replaces `off_get_json`; never hit the network in tests.
 - Every set write must be safe to repeat (the outbox re-sends PATCHes): keep set updates idempotent.
 - Touch targets at least 44 px; inputs use `inputmode` for numeric keypads; accept "," as decimal separator.
 - Colours only from the tokens in `style.css` (plate colours: blue act, green done, yellow record, red destructive).

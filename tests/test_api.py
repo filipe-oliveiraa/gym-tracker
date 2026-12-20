@@ -1,4 +1,5 @@
 import importlib
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -636,3 +637,75 @@ def test_food_search_forgives_typos_and_spacing(client):
     assert "Peito Frango" in names("peito frango continente")   # brand words count too
     assert names("danone manga")[0] == "YoPro Manga"
     assert "YoPro Manga" not in names("arroz")              # still relevant, not everything
+
+
+def test_favorites_with_categories(client):
+    chicken = client.post("/api/foods", json={"name": "Peito Frango", "brand": "Continente", "kcal": 94, "protein": 15}).json()
+    yo = client.post("/api/foods", json={"name": "YoPro Manga", "kcal": 60, "protein": 10}).json()
+    r = client.put(f"/api/foods/{chicken['id']}/favorite", json={"user": "Filipe", "category": " Protein "}).json()
+    assert r["favorite"] is True and r["category"] == "Protein"
+    client.put(f"/api/foods/{yo['id']}/favorite", json={"user": "Filipe", "category": "Snacks"})
+    favs = client.get("/api/foods/favorites", params={"user": "Filipe"}).json()
+    assert favs["categories"] == ["Protein", "Snacks"] and [f["name"] for f in favs["foods"]] == ["Peito Frango", "YoPro Manga"]
+    assert client.get("/api/foods/favorites", params={"user": "Sofia"}).json()["foods"] == []   # per person
+    # favourites rank first in search
+    assert client.get("/api/foods", params={"q": "frango", "user": "Filipe"}).json()[0]["name"] == "Peito Frango"
+    client.delete(f"/api/foods/{yo['id']}/favorite", params={"user": "Filipe"})
+    assert [f["name"] for f in client.get("/api/foods/favorites", params={"user": "Filipe"}).json()["foods"]] == ["Peito Frango"]
+
+
+def test_meal_suggestions(client):
+    oats = client.post("/api/foods", json={"name": "Aveia", "kcal": 370, "carbs": 60}).json()
+    milk = client.post("/api/foods", json={"name": "Leite", "unit": "ml", "kcal": 46}).json()
+    rice = client.post("/api/foods", json={"name": "Arroz", "kcal": 130}).json()
+    today = date.today().isoformat()
+    for d in range(1, 5):
+        day = (date.today() - timedelta(days=d)).isoformat()
+        client.post("/api/nutrition/entries", json={"user": "Filipe", "day": day, "meal": "breakfast", "food_id": oats["id"],
+                                                    "grams": 60 if d != 4 else 80})
+        if d < 3:
+            client.post("/api/nutrition/entries", json={"user": "Filipe", "day": day, "meal": "breakfast",
+                                                        "food_id": milk["id"], "grams": 250})
+        client.post("/api/nutrition/entries", json={"user": "Filipe", "day": day, "meal": "lunch", "food_id": rice["id"],
+                                                    "grams": 200})
+    s = client.get("/api/nutrition/suggestions", params={"user": "Filipe", "meal": "breakfast", "day": today}).json()
+    assert [x["name"] for x in s] == ["Aveia", "Leite"] and s[0]["usual_grams"] == 60 and s[0]["times_at_meal"] == 4
+    client.post("/api/nutrition/entries", json={"user": "Filipe", "day": today, "meal": "breakfast", "food_id": oats["id"],
+                                                "grams": 60})
+    s = client.get("/api/nutrition/suggestions", params={"user": "Filipe", "meal": "breakfast", "day": today}).json()
+    assert [x["name"] for x in s] == ["Leite"]                  # already eaten today: not suggested again
+    assert [x["name"] for x in client.get("/api/nutrition/suggestions",
+                                          params={"user": "Filipe", "meal": "lunch"}).json()] == ["Arroz"]
+    assert client.get("/api/nutrition/suggestions", params={"user": "Sofia", "meal": "lunch"}).json() == []
+
+
+def test_recipes(client):
+    rice = client.post("/api/foods", json={"name": "Arroz cru", "kcal": 360, "protein": 7, "carbs": 79, "fat": 1}).json()
+    chicken = client.post("/api/foods", json={"name": "Frango cru", "kcal": 110, "protein": 23, "fat": 2}).json()
+    body = {"user": "Filipe", "name": "Arroz de frango", "serving_g": 350, "cooked_g": 1000,
+            "items": [{"food_id": rice["id"], "grams": 300}, {"food_id": chicken["id"], "grams": 500}]}
+    r = client.post("/api/recipes", json=body).json()
+    # (300*3.6 + 500*1.1) kcal over 1000 g cooked = 163 kcal per 100 g
+    assert r["source"] == "recipe" and r["kcal"] == 163 and r["protein"] == 13.6 and r["serving_g"] == 350
+    assert [i["name"] for i in r["items"]] == ["Arroz cru", "Frango cru"]
+    assert client.get("/api/foods", params={"q": "arroz frango"}).json()[0]["name"] == "Arroz de frango"
+    e = client.post("/api/nutrition/entries", json={"user": "Filipe", "day": "2026-12-20", "meal": "lunch", "food_id": r["id"],
+                                                    "grams": 350}).json()
+    day = client.get("/api/nutrition/day", params={"user": "Filipe", "day": "2026-12-20"}).json()
+    assert round(day["totals"]["kcal"]) == round(163 * 3.5) and e
+    # without cooked weight the raw sum is used; editing recomputes
+    body.pop("cooked_g")
+    r2 = client.put(f"/api/recipes/{r['id']}", json=body).json()
+    assert r2["kcal"] == round((1080 + 550) / 8, 2)
+    assert client.put(f"/api/recipes/{r['id']}", json={**body, "items": [{"food_id": r["id"], "grams": 10}]}).status_code == 422
+    assert client.get(f"/api/recipes/{rice['id']}").status_code == 404
+
+
+def test_online_search_budget_and_cache(client, off):
+    for _ in range(3):
+        client.get("/api/foods", params={"q": "iogurte", "online": True})
+    assert len(off) == 1                                       # same term within the hour: cached
+    for i in range(12):
+        r = client.get("/api/foods", params={"q": f"term{i}", "online": True})
+        assert r.status_code == 200                            # past the budget: local results, no error
+    assert len([u for u in off if "search.pl" in u]) == 8      # at most 8 searches a minute reach Open Food Facts
