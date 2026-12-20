@@ -30,7 +30,7 @@
 Searching "banana" listed branded products containing the word before plain banana, and often no plain banana existed at all. Now about 95 generic foods ship with the app (USDA reference values, which are public domain) and search scores every food in Python (exact, prefix, alias, word match, plus personal usage). SQLite FTS would be faster but the table has hundreds of rows, not millions, and Python gives accent-insensitive matching without extensions. The keyboard Search key submits a form, because a keydown listener on iOS was unreliable with predictive text.
 
 ## Machines are a property of the exercise, not separate exercises
-Filipe does some cable exercises on a big tower or, when it is busy, on a small one where the same effort is about half the weight. Separate exercises would split the history and the routine would need both. Instead an exercise has a list of machines and each workout exercise records which one was used; prefill and "Last time" come from the last session on the same machine. Records and charts still mix machines (backlog). Barbell exercises Filipe logs as plates per side use `weight_mode` `each`; volume doubles and the plate calculator adds the bar.
+Filipe does some cable exercises on a big tower or, when it is busy, on a small one where the same effort is about half the weight. Separate exercises would split the history and the routine would need both. Instead an exercise has a list of machines and each workout exercise records which one was used; prefill and "Last time" come from the last session on the same machine. Records and charts are per machine too (`done_sets(variant=...)`); the exercise page defaults to the machine used last and offers "All". Barbell exercises Filipe logs as plates per side use `weight_mode` `each`; volume doubles and the plate calculator adds the bar.
 
 ## Home is a summary, Train is where you train
 The first layout put starting workouts, routines and food on Home, with History, Exercises and Routines as tabs. Filipe found it unclear where to log a workout. Now: Home (today at a glance, next routine one tap away), Train (start, and days with ‹ › like Food), Food, Progress (History and Exercises), Me. Routines live under Train. The next routine is derived from the last workout (by routine id, or by name for imported ones), so there is no extra state to keep.
@@ -40,3 +40,6 @@ Filipe wanted search to behave like MyFitnessPal: type and see everything, no ex
 
 ## Recipes are foods
 A recipe is a `foods` row (`source` `recipe`) with its ingredients in `recipe_items`; its values per 100 g are computed when it is saved, from the raw ingredients and the cooked weight if given. Logging, search, favourites and exports need no special case. Editing a recipe changes past entries, like editing a food.
+
+## Week averages count logged days only
+An empty day in the food log almost always means "did not log", not "ate nothing". Averaging over 7 days would understate intake, so the week view averages over the days with at least one entry and says how many that was.

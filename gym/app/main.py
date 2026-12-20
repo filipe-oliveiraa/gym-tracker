@@ -6,7 +6,7 @@ import os
 import sqlite3
 import threading
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "1.11.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "1.12.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 TAGS = [
     {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
     {"name": "Exercises", "description": "Shared exercise catalogue and per-person statistics."},
@@ -321,20 +321,30 @@ def patch_exercise(exercise_id: int, body: ExercisePatch):
     return exo(q1("SELECT * FROM exercises WHERE id = ?", (exercise_id,)))
 
 
-def done_sets(user, exercise_id, exclude_workout=None):
-    return q("""SELECT s.weight, s.reps, s.reps_r, s.workout_id, w.started_at FROM sets s JOIN workouts w ON w.id = s.workout_id
+def done_sets(user, exercise_id, exclude_workout=None, variant=None):
+    """Completed working sets, oldest first. With a variant (machine), only sets done on that machine:
+    weights on a big and a small cable tower are not comparable."""
+    return q("""SELECT s.weight, s.reps, s.reps_r, s.workout_id, w.started_at, we.variant FROM sets s
+                JOIN workouts w ON w.id = s.workout_id
+                LEFT JOIN workout_exercises we ON we.workout_id = s.workout_id AND we.exercise_id = s.exercise_id
                 WHERE w.user = ? AND s.exercise_id = ? AND s.done = 1 AND s.kind = 'normal' AND w.id IS NOT ?
-                ORDER BY w.started_at, s.position""", (user, exercise_id, exclude_workout))
+                  AND (? IS NULL OR COALESCE(we.variant, '') = ?)
+                ORDER BY w.started_at, s.position""", (user, exercise_id, exclude_workout, variant, variant))
 
 
 @app.get("/api/exercises/{exercise_id}/stats", tags=["Exercises"])
-def exercise_stats(exercise_id: int, user: str):
+def exercise_stats(exercise_id: int, user: str, variant: str | None = None):
+    """Sessions and records. For an exercise with machines, records and charts are per machine: pass
+    `variant` (default: the machine used last); `variant=` (empty) mixes them."""
     check_user(user)
     exercise = exo(q1("SELECT * FROM exercises WHERE id = ?", (exercise_id,)))
     if not exercise:
         raise HTTPException(404)
+    if variant is None and exercise["variants"]:
+        variant = default_variant(user, exercise_id, -1)
+    variant = variant or None
     sessions, prs = {}, {"weight": None, "e1rm": None, "volume": None, "reps": None}
-    for s in done_sets(user, exercise_id):
+    for s in done_sets(user, exercise_id, variant=variant):
         ses = sessions.setdefault(s["workout_id"], {"workout_id": s["workout_id"], "date": s["started_at"],
                                                      "sets": [], "top_weight": 0, "best_e1rm": 0, "volume": 0,
                                                      "best_reps": 0, "total_reps": 0})
@@ -360,7 +370,7 @@ def exercise_stats(exercise_id: int, user: str):
     for ses in sessions.values():
         if not prs["volume"] or ses["volume"] > prs["volume"]["value"]:
             prs["volume"] = {"value": ses["volume"], "date": ses["date"]}
-    return {"exercise": exercise, "sessions": list(sessions.values()), "prs": prs}
+    return {"exercise": exercise, "variant": variant or "", "sessions": list(sessions.values()), "prs": prs}
 
 
 # ---------- routines ----------
@@ -784,8 +794,10 @@ def patch_set(sid: int, body: SetPatch):
     s = q1("SELECT * FROM sets WHERE id = ?", (sid,))
     prs = []
     if s["done"] and s["kind"] == "normal":
+        we = q1("SELECT variant FROM workout_exercises WHERE workout_id = ? AND exercise_id = ?",
+                (s["workout_id"], s["exercise_id"]))
         history = done_sets(q1("SELECT user FROM workouts WHERE id = ?", (s["workout_id"],))["user"],
-                            s["exercise_id"], exclude_workout=s["workout_id"])
+                            s["exercise_id"], exclude_workout=s["workout_id"], variant=(we or {}).get("variant") or None)
         prs = records_for(s["weight"], eff_reps(s), history)
     return {"set": s, "prs": prs}
 
@@ -838,17 +850,19 @@ def get_summary(user: str):
     for e in q("""SELECT DISTINCT s.exercise_id, x.name FROM sets s JOIN workouts w ON w.id = s.workout_id
                   JOIN exercises x ON x.id = s.exercise_id WHERE w.user = ? AND s.done = 1 AND w.started_at >= ?""",
                (user, cutoff)):
-        hist = done_sets(user, e["exercise_id"])
-        for kind, value in (("e1rm", lambda h: e1rm(h["weight"], eff_reps(h))), ("reps", eff_reps)):
-            rows = [h for h in hist if (h["weight"] > 0) == (kind == "e1rm")]
-            best, best_set = 0, None
-            for h in rows:
-                v = value(h)
-                if v > best:
-                    best_set = {**h, "kind": kind, "value": v, "e1rm": e1rm(h["weight"], eff_reps(h))} if best else None
-                    best = v
-            if best_set and best_set["started_at"] >= cutoff:
-                recent.append({"exercise_id": e["exercise_id"], "name": e["name"], **best_set})
+        all_sets = done_sets(user, e["exercise_id"])
+        for machine in sorted({h["variant"] or "" for h in all_sets}):  # records are per machine
+            hist = [h for h in all_sets if (h["variant"] or "") == machine]
+            for kind, value in (("e1rm", lambda h: e1rm(h["weight"], eff_reps(h))), ("reps", eff_reps)):
+                rows = [h for h in hist if (h["weight"] > 0) == (kind == "e1rm")]
+                best, best_set = 0, None
+                for h in rows:
+                    v = value(h)
+                    if v > best:
+                        best_set = {**h, "kind": kind, "value": v, "e1rm": e1rm(h["weight"], eff_reps(h))} if best else None
+                        best = v
+                if best_set and best_set["started_at"] >= cutoff:
+                    recent.append({"exercise_id": e["exercise_id"], "name": e["name"], **best_set})
     recent.sort(key=lambda r: r["started_at"], reverse=True)
     return {"week": week, "total": total, "weeks": weeks, "recent_prs": recent[:8]}
 
@@ -1732,14 +1746,17 @@ def put_goals(user: str, body: Goals):
 
 
 @app.get("/api/nutrition/history", tags=["Nutrition"], summary="Daily totals over a period")
-def nutrition_history(user: str, days: int = 30):
-    """Totals per logged day for the last `days` days (by the date the food was logged for), oldest first."""
+def nutrition_history(user: str, days: int = Query(30, ge=1, le=400),
+                      until: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+    """Totals per logged day for the `days` days ending on `until` (default today, local dates), oldest first.
+    Days with nothing logged are left out."""
     check_user(user)
-    since = (datetime.now(UTC).astimezone() - timedelta(days=days)).date().isoformat()
+    end = date.fromisoformat(until) if until else datetime.now(UTC).astimezone().date()
+    since = (end - timedelta(days=days - 1)).isoformat()
     rows = q("""SELECT l.day, SUM(f.kcal * l.grams / 100) AS kcal, SUM(f.protein * l.grams / 100) AS protein,
                        SUM(f.carbs * l.grams / 100) AS carbs, SUM(f.fat * l.grams / 100) AS fat
-                FROM food_logs l JOIN foods f ON f.id = l.food_id WHERE l.user = ? AND l.day >= ?
-                GROUP BY l.day ORDER BY l.day""", (user, since))
+                FROM food_logs l JOIN foods f ON f.id = l.food_id WHERE l.user = ? AND l.day >= ? AND l.day <= ?
+                GROUP BY l.day ORDER BY l.day""", (user, since, end.isoformat()))
     return [{k: (round(v, 1) if isinstance(v, float) else v) for k, v in r.items()} for r in rows]
 
 

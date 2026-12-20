@@ -5,6 +5,7 @@ Starts the app on a free port with a throwaway data folder, drives it with Playw
 """
 import argparse
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -150,7 +151,13 @@ def main():
             sec.get_by_label("Right reps, set 1").fill("9")
             sec.get_by_label("Set 1 done").click()
             expect(sec.locator("tr.done")).to_have_count(1)
+            # Bench Press is finished and we moved on: it folds to one line, tap to open again
+            bench = page.locator("section.ex", has_text="Bench Press")
+            expect(bench).to_have_class(re.compile("folded"))
+            expect(bench.locator(".fold-sum")).to_contain_text("2 sets, top 62.5 × 5")
             shot("unilateral")
+            bench.locator(".fold-sum").click()
+            expect(bench).not_to_have_class(re.compile("folded"))
 
             page.locator("#wnotes").fill("Felt strong")
             page.locator("#wnotes").blur()
@@ -335,6 +342,10 @@ def main():
             expect(page.locator(".sheet")).to_contain_text("Recipe")
             page.locator(".sheet [data-add]").click()
             expect(page.locator("#view")).to_contain_text("Batido de banana")
+            page.get_by_role("tab", name="Week").click()
+            expect(page.locator("#view")).to_contain_text("Daily average")
+            expect(page.locator("#view")).to_contain_text("1 logged day")
+            shot("food-week")
             assert not errors, errors
             browser.close()
         live_scan_check(port, data, args.chrome)

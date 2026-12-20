@@ -2035,7 +2035,7 @@
   "info": {
     "description": "Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
     "title": "Gym Tracker API",
-    "version": "1.11.0"
+    "version": "1.12.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2195,6 +2195,7 @@
     },
     "/api/exercises/{exercise_id}/stats": {
       "get": {
+        "description": "Sessions and records. For an exercise with machines, records and charts are per machine: pass\n`variant` (default: the machine used last); `variant=` (empty) mixes them.",
         "operationId": "exercise_stats_api_exercises__exercise_id__stats_get",
         "parameters": [
           {
@@ -2213,6 +2214,22 @@
             "schema": {
               "title": "User",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Variant"
             }
           }
         ],
@@ -3178,7 +3195,7 @@
     },
     "/api/nutrition/history": {
       "get": {
-        "description": "Totals per logged day for the last `days` days (by the date the food was logged for), oldest first.",
+        "description": "Totals per logged day for the `days` days ending on `until` (default today, local dates), oldest first.\nDays with nothing logged are left out.",
         "operationId": "nutrition_history_api_nutrition_history_get",
         "parameters": [
           {
@@ -3196,8 +3213,27 @@
             "required": false,
             "schema": {
               "default": 30,
+              "maximum": 400,
+              "minimum": 1,
               "title": "Days",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
             }
           }
         ],

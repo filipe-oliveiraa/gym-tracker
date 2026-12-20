@@ -244,3 +244,20 @@ details.rx summary { list-style: none; cursor: pointer; min-height: var(--tap); 
 details.rx summary::-webkit-details-marker { display: none; }
 details.rx[open] summary > .muted { transform: rotate(90deg); }
 .icon-btn:disabled { opacity: .3; }
+
+/* finished exercise during a live workout: one line, tap to open */
+.fold-sum { display: none; width: 100%; justify-content: flex-start; background: transparent; color: var(--dust); padding: 4px 0; min-height: var(--tap); font-weight: 500; text-align: left; }
+.fold-sum .ok { color: var(--green); font-weight: 800; }
+section.ex.folded > :not(.spread):not(.fold-sum):not(.ss-label) { display: none; }
+section.ex.folded .fold-sum { display: flex; }
+section.ex.folded .ex-name { color: var(--dust); }
+
+/* week of food: one bar per day, goal as a line */
+.week-bars { position: relative; display: flex; align-items: flex-end; gap: 8px; height: 140px; margin-top: 10px; border-bottom: 1px solid var(--seam); }
+.week-bars .wb { flex: 1; height: 100%; display: flex; align-items: flex-end; min-width: var(--tap); }
+.wb-bar { width: 100%; background: var(--blue); border-radius: 6px 6px 0 0; }
+.wb-bar.over { background: var(--red); }
+.goal-line { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--dust); pointer-events: none; }
+.goal-line span { position: absolute; right: 0; top: -20px; font-size: 12px; color: var(--dust); }
+.week-labels { display: flex; gap: 8px; margin-top: 4px; }
+.week-labels span { flex: 1; text-align: center; font-size: 13px; color: var(--dust); min-width: var(--tap); }

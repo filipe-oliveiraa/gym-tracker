@@ -459,6 +459,27 @@ async function viewWorkout(id) {
   const live = !w.ended_at;
   if (live) { Wake.wanted = true; Wake.on(); }
   const allSets = () => w.exercises.flatMap((e) => e.sets);
+  // Exercises with every set ticked fold to one line during a live workout, so the page shows what is left
+  const opened = new Set();
+  const allDone = (e) => e.sets.length > 0 && e.sets.every((x) => x.done);
+  let lastTicked = null;
+  const sameGroup = (e) => {  // the exercise just ticked, or its superset partners
+    if (e.exercise_id === lastTicked) return true;
+    const t = w.exercises.find((x) => x.exercise_id === lastTicked);
+    return !!(t && t.superset && t.superset === e.superset);
+  };
+  const isFolded = (e) => live && allDone(e) && !opened.has(String(e.exercise_id)) && !sameGroup(e);
+  const foldText = (e) => {
+    const work = e.sets.filter((x) => x.done && x.kind === "normal");
+    const top = work.reduce((a, x) => (x.weight > (a?.weight ?? -1) ? x : a), null);
+    return `<span class="ok">✓</span> ${work.length} set${work.length === 1 ? "" : "s"}${e.sets.some((x) => x.kind === "drop" && x.done) ? " + drops" : ""}${top ? `, top ${load(top.weight)} × ${repsText(top)}` : ""}${e.variant ? `, ${esc(e.variant)}` : ""}`;
+  };
+  const refold = (e) => {
+    const sec = view.querySelector(`section[data-ex="${e.exercise_id}"]`);
+    if (!sec) return;
+    sec.querySelector(".fold-sum").innerHTML = foldText(e);
+    sec.classList.toggle("folded", isFolded(e));
+  };
   const render = () => {
     view.innerHTML = `
       <div class="wo-head spread">
@@ -471,11 +492,12 @@ async function viewWorkout(id) {
         const paired = e.superset && nextEx && nextEx.superset === e.superset;
         let n = 0;
         return `
-        <section class="ex${e.superset ? " ss" : ""}${paired ? " ss-joined" : ""}" data-ex="${e.exercise_id}">
+        <section class="ex${e.superset ? " ss" : ""}${paired ? " ss-joined" : ""}${isFolded(e) ? " folded" : ""}" data-ex="${e.exercise_id}">
           ${e.superset && (ei === 0 || w.exercises[ei - 1].superset !== e.superset) ? `<div class="ss-label">Superset, one set of each, then rest</div>` : ""}
           <div class="spread"><a class="ex-name" href="#/exercise/${e.exercise_id}">${esc(e.name)}</a>
             <div class="row">${e.equipment === "Barbell" ? `<button class="btn btn-sm" data-plates="${e.exercise_id}">Plates</button>` : ""}
             <button class="icon-btn" data-menu="${e.exercise_id}" aria-label="More for ${esc(e.name)}">⋯</button></div></div>
+          <button class="fold-sum" data-unfold="${e.exercise_id}" aria-label="${esc(e.name)} done, tap to open">${foldText(e)}</button>
           ${e.variants && e.variants.length ? `<div class="seg seg-sm" role="radiogroup" aria-label="Machine for ${esc(e.name)}">${e.variants.map((v) =>
             `<button data-variant="${esc(v)}" role="radio" aria-checked="${v === e.variant}" class="${v === e.variant ? "on" : ""}">${esc(v)}</button>`).join("")}</div>` : ""}
           ${loadHint(e) ? `<div class="ex-last">${loadHint(e)}</div>` : ""}
@@ -600,6 +622,7 @@ async function viewWorkout(id) {
         if (!s.done && rInput && repsR <= 0) { rInput.focus(); return toast("Add the right side reps"); }
         // Optimistic: tick now, roll back if the server says no
         const next = !s.done;
+        lastTicked = e.exercise_id;
         Object.assign(s, { weight, reps, reps_r: repsR, done: next ? 1 : 0 });
         tr.classList.toggle("done", next);
         b.setAttribute("aria-pressed", next);
@@ -617,6 +640,10 @@ async function viewWorkout(id) {
           const row = n && view.querySelector(`tr[data-set="${n.s.id}"]`);
           if (row) setTimeout(() => row.scrollIntoView({ behavior: "smooth", block: n.e === e ? "nearest" : "center" }), 250);
         }
+        // Finished exercises fold once you move on: ticking a set elsewhere folds the others (RIR, drop sets and
+        // notes stay reachable on the exercise you just finished)
+        if (next) w.exercises.forEach((x) => { if (x !== e && allDone(x) && !opened.has(String(x.exercise_id)) ) refold(x); });
+        if (!next) refold(e);
         if (next && navigator.vibrate) navigator.vibrate(15);
         try {
           const r = await patchSet(s.id, rInput ? { weight, reps, reps_r: repsR, done: next } : { weight, reps, done: next });
@@ -633,6 +660,7 @@ async function viewWorkout(id) {
         }
         return;
       }
+      if (b.dataset.unfold) { opened.add(b.dataset.unfold); const e = w.exercises.find((x) => x.exercise_id == b.dataset.unfold); return refold(e); }
       if (b.dataset.variant) {
         // Other machine: sets not ticked yet take that machine's last values (weights differ between machines)
         const exId = b.closest("[data-ex]").dataset.ex;
@@ -804,7 +832,7 @@ function lineChart(points, unit = "kg") {
 }
 
 async function viewExercise(id) {
-  const st = await api(`exercises/${id}/stats?user=${U()}`);
+  let st = await api(`exercises/${id}/stats?user=${U()}`);
   const bodyweight = !st.prs.weight && !!st.prs.reps;
   const labels = bodyweight ? { best_reps: "Best set", total_reps: "Total reps" } : { best_e1rm: "Estimated 1RM", top_weight: "Top weight", volume: "Volume" };
   let metric = localStorage.getItem("gym.metric");
@@ -815,6 +843,9 @@ async function viewExercise(id) {
       <button class="btn-link" data-back>Back</button>
       <h1>${esc(st.exercise.name)}</h1>
       ${loadHint(st.exercise) ? `<p class="muted" style="margin-top:-10px">${loadHint(st.exercise)}</p>` : ""}
+      ${st.exercise.variants.length ? `<div class="seg seg-sm" role="radiogroup" aria-label="Records for which machine">${[...st.exercise.variants, ""].map((v) =>
+        `<button data-vsel="${esc(v)}" role="radio" aria-checked="${v === st.variant}" class="${v === st.variant ? "on" : ""}">${v ? esc(v) : "All"}</button>`).join("")}</div>
+        <p class="small muted">Records and charts per machine: the same effort is a different weight on each.</p>` : ""}
       ${bodyweight ? `<div class="records">
         <div><b>${pr.reps.value} reps</b><span class="small muted">best set, ${fmtDate(pr.reps.date)}</span></div>
         <div><b>${st.sessions.length}</b><span class="small muted">sessions logged</span></div>
@@ -857,6 +888,10 @@ async function viewExercise(id) {
     if (!b || b.closest("#vform")) return;
     if (b.hasAttribute("data-back")) return history.length > 1 ? history.back() : (location.hash = "#/progress/exercises");
     if (b.dataset.m) { metric = b.dataset.m; localStorage.setItem("gym.metric", metric); render(); }
+    if (b.dataset.vsel !== undefined) {
+      api(`exercises/${id}/stats?user=${U()}&variant=${encodeURIComponent(b.dataset.vsel)}`).then((x) => { st = x; render(); }).catch(fail);
+      return;
+    }
     if (b.dataset.vdel) return saveVariants(st.exercise.variants.filter((_, i) => i != b.dataset.vdel));
     if (b.dataset.wm || b.dataset.uni) {
       const body = b.dataset.wm ? { weight_mode: b.dataset.wm } : { unilateral: b.dataset.uni === "1" };
@@ -1447,6 +1482,44 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
   });
 }
 
+// Week: the 7 days ending on `end`. Averages over the days you logged (an empty day is a missing log, not a fast).
+async function viewFoodWeek(endArg) {
+  const end = endArg && /^\d{4}-\d{2}-\d{2}$/.test(endArg) ? endArg : isoDay(new Date());
+  const [hist, goals] = await Promise.all([api(`nutrition/history?user=${U()}&days=7&until=${end}`), api(`nutrition/goals?user=${U()}`)]);
+  const days = Array.from({ length: 7 }, (_, i) => shiftDay(end, i - 6));
+  const by = Object.fromEntries(hist.map((h) => [h.day, h]));
+  const n = hist.length;
+  const avg = Object.fromEntries(["kcal", "protein", "carbs", "fat"].map((k) => [k, n ? hist.reduce((a, h) => a + h[k], 0) / n : 0]));
+  const g = goals || {};
+  const top = Math.max(g.kcal || 0, ...hist.map((h) => h.kcal), 1) * 1.1;
+  const proteinDays = g.protein ? hist.filter((h) => h.protein >= g.protein * 0.95).length : null;
+  const kcalDays = g.kcal ? hist.filter((h) => Math.abs(h.kcal - g.kcal) <= g.kcal * 0.1).length : null;
+  const isThisWeek = end >= isoDay(new Date());
+  view.innerHTML = `
+    <div class="spread"><h1 style="margin:0">Food</h1>
+      <div class="row"><a class="icon-btn btn" href="#/foodweek/${shiftDay(end, -7)}" aria-label="Previous week">‹</a>
+        <span class="small" style="min-width:96px;text-align:center">${isThisWeek ? "Last 7 days" : `${fmtDate(days[0] + "T12:00:00")} to ${fmtDate(end + "T12:00:00")}`}</span>
+        ${isThisWeek ? `<span class="icon-btn btn" aria-hidden="true" style="opacity:.3">›</span>` : `<a class="icon-btn btn" href="#/foodweek/${shiftDay(end, 7)}" aria-label="Next week">›</a>`}</div></div>
+    <div class="seg" role="tablist" style="margin-top:12px"><a role="tab" aria-selected="false" href="#/food">Day</a>
+      <a role="tab" class="on" aria-selected="true" href="#/foodweek/${end}">Week</a></div>
+    ${n ? `<h2>Daily average <span class="small muted">over ${n} logged day${n === 1 ? "" : "s"}</span></h2>
+      ${macroMini(avg, g)}
+      ${proteinDays != null || kcalDays != null ? `<div class="figures" style="margin-top:16px">
+        ${proteinDays != null ? `<div class="figure"><b>${proteinDays}/${n}</b><span class="small muted">days with protein on goal</span></div>` : ""}
+        ${kcalDays != null ? `<div class="figure"><b>${kcalDays}/${n}</b><span class="small muted">days within 10% of calories</span></div>` : ""}</div>` : ""}
+      <h2>Calories per day</h2>
+      <div class="week-bars" role="img" aria-label="Calories per day">
+        ${g.kcal ? `<div class="goal-line" style="bottom:${(g.kcal / top) * 100}%"><span>${r0(g.kcal)}</span></div>` : ""}
+        ${days.map((d) => { const h = by[d]; return `<a class="wb" href="#/food/${d}" aria-label="${dayLabel(d)}: ${h ? r0(h.kcal) + " kcal" : "nothing logged"}">
+          <div class="wb-bar${h && g.kcal && h.kcal > g.kcal * 1.1 ? " over" : ""}" style="height:${h ? Math.max(2, (h.kcal / top) * 100) : 0}%"></div></a>`; }).join("")}
+      </div>
+      <div class="week-labels">${days.map((d) => `<span>${new Date(d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "narrow" })}</span>`).join("")}</div>
+      <h2>Each day</h2>
+      <div class="list">${days.slice().reverse().filter((d) => by[d]).map((d) => `<a class="item spread" style="gap:12px" href="#/food/${d}">
+        <span>${dayLabel(d)}</span><span class="small"><b>${r0(by[d].kcal)}</b> kcal, <span class="mp">P</span> ${r0(by[d].protein)} <span class="mc">C</span> ${r0(by[d].carbs)} <span class="mf">F</span> ${r0(by[d].fat)}</span></a>`).join("")}</div>`
+      : `<p class="muted" style="margin-top:18px">Nothing logged these 7 days.</p>`}`;
+}
+
 async function viewFood(dayArg) {
   const day = dayArg && /^\d{4}-\d{2}-\d{2}$/.test(dayArg) ? dayArg : isoDay(new Date());
   const [d, prev] = await Promise.all([
@@ -1458,6 +1531,8 @@ async function viewFood(dayArg) {
       <div class="row"><a class="icon-btn btn" href="#/food/${shiftDay(day, -1)}" aria-label="Previous day">‹</a>
         <span class="small" style="min-width:84px;text-align:center">${dayLabel(day)}</span>
         <a class="icon-btn btn" href="#/food/${shiftDay(day, 1)}" aria-label="Next day">›</a></div></div>
+    <div class="seg" role="tablist" style="margin-top:12px"><a role="tab" class="on" aria-selected="true" href="#/food/${day}">Day</a>
+      <a role="tab" aria-selected="false" href="#/foodweek/${day}">Week</a></div>
     ${!g.kcal && !g.protein ? `<button class="btn btn-block goal-cta" data-goals style="margin-top:14px">Set your daily goals to see what is left</button>` : ""}
     ${macroBlock(d.totals, g)}
     <button class="btn btn-primary btn-block btn-big" data-quick style="margin-top:16px">Scan or add food</button>
@@ -1570,7 +1645,7 @@ async function route() {
     $("#tabs").classList.remove("hidden");
     const [, page, arg] = (location.hash || "#/").split("/");
     if (page !== "workout") { Wake.wanted = false; Wake.off(); }
-    const tab = { "": "home", train: "train", workout: "train", routines: "train", routine: "train", food: "food",
+    const tab = { "": "home", train: "train", workout: "train", routines: "train", routine: "train", food: "food", foodweek: "food",
       progress: "progress", history: "progress", exercises: "progress", exercise: "progress", me: "me" }[page || ""];
     document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
     window.scrollTo(0, 0);
@@ -1584,6 +1659,7 @@ async function route() {
     if (page === "routines") return await viewRoutines();
     if (page === "routine") return await viewRoutine(arg);
     if (page === "food") return await viewFood(arg);
+    if (page === "foodweek") return await viewFoodWeek(arg);
     return await viewHome();
   } catch (e) {
     view.innerHTML = `<h1>Can't reach the Pi</h1><p class="muted">${esc(e.message)}. Check that Tailscale is on, then try again.</p>

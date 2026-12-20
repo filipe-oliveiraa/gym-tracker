@@ -735,3 +735,36 @@ def test_reorder_routines_sets_rotation(client):
     assert [x["name"] for x in r] == ["Legs", "Push", "Pull"]
     assert client.put("/api/routines/order", json={"user": "Filipe", "ids": ids[:2]}).status_code == 422
     assert client.put("/api/routines/order", json={"user": "Sofia", "ids": ids}).status_code == 422
+
+
+def test_records_are_per_machine(client):
+    imp = {"batch": "m", "dry_run": False, "workouts": [
+        {"user": "Filipe", "key": "big", "started_at": "2026-12-01T19:00:00", "exercises": [
+            {"name": "Rope Pushdown", "variant": "Big cables", "variants": ["Big cables", "Small cables"],
+             "sets": [{"weight": 32, "reps": 12}]}]},
+        {"user": "Filipe", "key": "small", "started_at": "2026-12-03T19:00:00", "exercises": [
+            {"name": "Rope Pushdown", "variant": "Small cables", "sets": [{"weight": 15.9, "reps": 11}]}]}]}
+    client.post("/api/import", json=imp)
+    rope = next(e for e in client.get("/api/exercises").json() if e["name"] == "Rope Pushdown")
+    st = client.get(f"/api/exercises/{rope['id']}/stats", params={"user": "Filipe"}).json()
+    assert st["variant"] == "Small cables" and st["prs"]["weight"]["value"] == 15.9     # default: machine used last
+    st = client.get(f"/api/exercises/{rope['id']}/stats", params={"user": "Filipe", "variant": "Big cables"}).json()
+    assert st["prs"]["weight"]["value"] == 32 and len(st["sessions"]) == 1
+    assert len(client.get(f"/api/exercises/{rope['id']}/stats", params={"user": "Filipe", "variant": ""}).json()["sessions"]) == 2
+    # a heavier set on the small tower is a record there, not compared with the big tower
+    w = client.post("/api/workouts", json={"user": "Filipe"}).json()
+    w = client.post(f"/api/workouts/{w['id']}/exercises", json={"exercise_id": rope["id"]}).json()
+    assert w["exercises"][0]["variant"] == "Small cables"
+    s = w["exercises"][0]["sets"][0]
+    r = client.patch(f"/api/sets/{s['id']}", json={"weight": 18, "reps": 11, "done": True}).json()
+    assert "weight" in r["prs"]
+
+
+def test_nutrition_history_window(client):
+    f = client.post("/api/foods", json={"name": "Arroz", "kcal": 130, "protein": 2.7}).json()
+    for d in ("2026-12-01", "2026-12-07", "2026-12-08", "2026-12-14"):
+        client.post("/api/nutrition/entries", json={"user": "Filipe", "day": d, "food_id": f["id"], "grams": 200})
+    h = client.get("/api/nutrition/history", params={"user": "Filipe", "days": 7, "until": "2026-12-14"}).json()
+    assert [x["day"] for x in h] == ["2026-12-08", "2026-12-14"] and h[0]["kcal"] == 260
+    h = client.get("/api/nutrition/history", params={"user": "Filipe", "days": 7, "until": "2026-12-07"}).json()
+    assert [x["day"] for x in h] == ["2026-12-01", "2026-12-07"]

@@ -8,7 +8,6 @@
 - Edit or archive exercises (rename, change muscle, hide unused seeds).
 
 ## Later
-- Records and progress chart per machine (today they mix machines).
 - Replace an exercise inside a workout (machine taken, do a similar one).
 - Nutrition: bulk import of food history; weekly averages; INSA food composition table as generic foods (check reuse terms); recipe portions counted in servings instead of grams; copy a recipe from the other person.
 - Live barcode scanning on iOS without HTTPS is impossible; keep the photo path.
