@@ -347,9 +347,10 @@ const sumOf = (list, k) => list.reduce((a, x) => a + (x[k] || 0), 0);
 
 // Home: a summary of today. Training happens in Train, food in Food.
 async function viewHome() {
-  const [active, routines, sum, food, done] = await Promise.all([
+  const [active, routines, sum, food, done, cardio] = await Promise.all([
     api(`workouts/active?user=${U()}`), api(`routines?user=${U()}`), api(`summary?user=${U()}`),
     api(`nutrition/day?user=${U()}&day=${isoDay(new Date())}`).catch(() => null), api(`workouts?user=${U()}&limit=20`),
+    api(`cardio?user=${U()}`).catch(() => null),
   ]);
   const next = nextRoutine(routines, done);
   const max = Math.max(1, ...sum.weeks);
@@ -369,6 +370,8 @@ async function viewHome() {
       : today.length ? `<a class="item" href="#/workout/${today[0].id}"><div class="item-title">Done today: ${esc(today[0].name)}</div>
         <div class="item-sub">${today[0].sets} set${today[0].sets === 1 ? "" : "s"}, ${kg(today[0].volume)} lifted</div></a>`
       : `<a class="btn btn-primary btn-block btn-big" href="#/train">Go to Train</a>`}
+    ${cardio && cardio.goal_per_week ? `<a class="item spread" href="#/train" style="margin-top:10px"><span>Cardio this week</span>
+      <span class="${cardio.this_week >= cardio.goal_per_week ? "ok-text" : "muted"}">${cardio.this_week} of ${cardio.goal_per_week}${cardio.this_week >= cardio.goal_per_week ? " ✓" : ""}</span></a>` : ""}
     ${food ? `<h2 class="spread"><span>Food today</span><a class="btn-link small" href="#/food">Open</a></h2>
       <a href="#/food" class="home-macros" aria-label="Food today">${macroMini(food.totals, food.goals || {})}</a>` : ""}
     <h2>This week</h2>
@@ -391,11 +394,13 @@ async function viewHome() {
 async function viewTrain(dayArg) {
   const day = dayArg && /^\d{4}-\d{2}-\d{2}$/.test(dayArg) ? dayArg : isoDay(new Date());
   const isToday = day === isoDay(new Date());
-  const [active, routines, done] = await Promise.all([
+  const [active, routines, done, cardio] = await Promise.all([
     api(`workouts/active?user=${U()}`), api(`routines?user=${U()}`), api(`workouts?user=${U()}&limit=400`),
+    api(`cardio?user=${U()}&days=1&until=${day}`),
   ]);
   const next = nextRoutine(routines, done);
   const onDay = done.filter((w) => isoDay(new Date(w.started_at)) === day);
+  const cardioDay = cardio.sessions;
   view.innerHTML = `
     <div class="spread"><h1 style="margin:0">Train</h1>
       <div class="row"><a class="icon-btn btn" href="#/train/${shiftDay(day, -1)}" aria-label="Previous day">‹</a>
@@ -406,7 +411,7 @@ async function viewTrain(dayArg) {
     ${onDay.length ? `<h2>${isToday ? "Done today" : "Done this day"}</h2><div class="list">${onDay.map((w) => `<a class="item" href="#/workout/${w.id}">
         <div class="spread"><span class="item-title">${esc(w.name)}</span><span class="small muted">${fmtTime(w.started_at)}</span></div>
         <div class="item-sub">${dur(mins(w.started_at, w.ended_at))}, ${w.sets} set${w.sets === 1 ? "" : "s"}, ${kg(w.volume)} lifted</div></a>`).join("")}</div>`
-      : !isToday ? `<p class="muted" style="margin-top:18px">Rest day. Nothing logged on this day.</p>` : ""}
+      : !isToday && !cardioDay.length ? `<p class="muted" style="margin-top:18px">Rest day. Nothing logged on this day.</p>` : ""}
     ${!active ? `<h2>${isToday ? "Start a workout" : "Forgot to log one? Add it to this day"}</h2>
       ${routines.length ? `${next ? `<div class="next-card"><div class="small muted">Next in your rotation</div>
           <div class="spread" style="margin-top:2px"><span class="item-title" style="font-size:22px">${esc(next.name)}</span>
@@ -419,12 +424,68 @@ async function viewTrain(dayArg) {
         : `<p class="muted">Save your usual sessions (Push, Pull, Legs) as routines: every set then opens with last time's weights.</p>`}
       <button class="btn btn-block" data-start style="margin-top:12px">${isToday ? "Start empty workout" : "Empty workout on this day"}</button>` : ""}
     ${!isToday ? `<a class="btn-link" href="#/train" style="display:inline-block;margin-top:18px">Back to today</a>` : ""}
+    <h2 class="spread"><span>Cardio</span><span class="small muted">${cardio.this_week} of ${cardio.goal_per_week} this week${cardio.this_week >= cardio.goal_per_week && cardio.goal_per_week ? " ✓" : ""}</span></h2>
+    ${cardioDay.length ? `<div class="list">${cardioDay.map((c) => `<div class="item spread"><div><div class="item-title">${esc(c.kind)}, ${c.minutes} min</div>
+        <div class="item-sub">${c.avg_bpm ? `${c.avg_bpm} bpm average` : "No heart rate"}${c.notes ? `, ${esc(c.notes)}` : ""}</div></div>
+        <button class="btn-link" style="flex:none" data-cdel="${c.id}" aria-label="Remove ${esc(c.kind)} ${c.minutes} min">Remove</button></div>`).join("")}</div>` : ""}
+    <button class="btn btn-block" data-cardio style="margin-top:10px">Log cardio${isToday ? "" : " on this day"}</button>
     <div class="row" style="margin-top:22px"><a class="btn-link" href="#/routines">Edit routines</a><a class="btn-link" href="#/routine/new">New routine</a></div>`;
   view.onclick = (ev) => {
     const b = ev.target.closest("button");
     if (!b) return;
     if (b.hasAttribute("data-start") || b.dataset.routine) startWorkout(b, b.dataset.routine, isToday ? null : day);
+    if (b.hasAttribute("data-cardio")) cardioSheet(day, cardio.goal_per_week).then((ok) => ok && route());
+    if (b.dataset.cdel) api(`cardio/${b.dataset.cdel}`, { method: "DELETE" }).then(() => { toast("Removed"); route(); }).catch(fail);
   };
+}
+
+// Log a cardio session: type, minutes (35 by default, as in the protocol), optional average heart rate
+function cardioSheet(day, goal) {
+  return new Promise((resolve) => {
+    const KINDS = ["Treadmill", "Bike", "Elliptical", "Stairs", "Outdoor", "Other"];
+    let kind = localStorage.getItem("gym.cardio.kind") || "Treadmill", minutes = Number(localStorage.getItem("gym.cardio.min")) || 35;
+    const sh = openSheet("");
+    const body = sh.querySelector(".sheet-body");
+    const done = (v) => { closeSheet(); resolve(v); };
+    sh.onclick = (ev) => { if (ev.target === sh) done(false); };
+    const render = () => {
+      body.innerHTML = `<div class="spread"><h1 style="margin:0">Cardio</h1><button class="btn-link" data-x>Close</button></div>
+        <p class="small muted">${dayLabel(day)}</p>
+        <div class="chips-row">${KINDS.map((k) => `<button class="btn btn-sm ${k === kind ? "btn-primary" : ""}" data-k="${k}">${k}</button>`).join("")}</div>
+        <div class="stepper" style="margin-top:10px"><button class="btn" data-m="-5" aria-label="5 minutes less">−</button>
+          <label class="field" style="flex:1">Minutes<input id="cm" inputmode="numeric" pattern="[0-9]*" value="${minutes}"></label>
+          <button class="btn" data-m="5" aria-label="5 minutes more">+</button></div>
+        <label class="field" style="margin-top:10px">Average heart rate, bpm (optional)<input id="cb" inputmode="numeric" pattern="[0-9]*" placeholder="e.g. 135"></label>
+        <button class="btn btn-primary btn-block btn-big" data-save style="margin-top:14px">Save cardio</button>
+        <p class="small muted" style="margin:14px 0 4px">Goal, sessions a week</p>
+        <div class="chips-row">${[0, 1, 2, 3, 4, 5].map((n) => `<button class="btn btn-sm ${n === goal ? "btn-primary" : ""}" data-g="${n}" aria-label="Goal ${n} a week">${n}</button>`).join("")}</div>`;
+    };
+    render();
+    body.onclick = async (ev) => {
+      const b = ev.target.closest("button");
+      if (!b) return;
+      if (b.hasAttribute("data-x")) return done(false);
+      if (b.dataset.k) { kind = b.dataset.k; minutes = parseNum($("#cm", body).value) || minutes; const bpm = $("#cb", body).value; render(); $("#cb", body).value = bpm; return; }
+      if (b.dataset.m) { minutes = Math.max(1, (parseNum($("#cm", body).value) || 0) + Number(b.dataset.m)); $("#cm", body).value = minutes; return; }
+      if (b.dataset.g) {
+        try { goal = (await api("cardio/goal", { method: "PUT", body: { user: S.user, per_week: Number(b.dataset.g) } })).per_week; }
+        catch (e) { return fail(e); }
+        const keep = { m: $("#cm", body).value, b: $("#cb", body).value }; render(); $("#cm", body).value = keep.m; $("#cb", body).value = keep.b;
+        return toast(`Goal: ${goal} a week`);
+      }
+      if (b.hasAttribute("data-save")) {
+        minutes = Math.round(parseNum($("#cm", body).value));
+        const bpm = Math.round(parseNum($("#cb", body).value)) || null;
+        if (!(minutes > 0)) return toast("Add the minutes");
+        b.disabled = true;
+        try {
+          await api("cardio", { method: "POST", body: { user: S.user, day, kind, minutes, avg_bpm: bpm } });
+          localStorage.setItem("gym.cardio.kind", kind); localStorage.setItem("gym.cardio.min", String(minutes));
+          toast("Cardio saved"); done(true);
+        } catch (e) { b.disabled = false; fail(e); }
+      }
+    };
+  });
 }
 
 // Progress: History and Exercises under one tab
@@ -480,6 +541,16 @@ async function viewWorkout(id) {
     sec.querySelector(".fold-sum").innerHTML = foldText(e);
     sec.classList.toggle("folded", isFolded(e));
   };
+  // Double progression: sets that reached the top of the range last time, not raised yet
+  const pendingUp = (e) => (e.progress || []).filter((p) => { const s = e.sets.find((x) => x.id === p.set_id); return s && !s.done && s.weight === p.from; });
+  const upHint = (e) => {
+    const up = pendingUp(e);
+    if (!up.length) return "";
+    const nums = up.map((p) => e.sets.filter((x) => x.kind === "normal" && x.position <= p.position).length);
+    return `<div class="up-hint"><div><b>↑ Go up${up.length === e.sets.filter((x) => x.kind === "normal").length ? "" : ` on set${nums.length > 1 ? "s" : ""} ${nums.join(", ")}`}</b>
+      <div class="small">Last time you hit ${e.rep_max} reps at the planned RIR. ${load(up[0].from)} to ${load(up[0].to)} kg, aim for ${e.rep_min}+ reps.</div></div>
+      <button class="btn btn-sm btn-primary" data-goup="${e.exercise_id}">Apply</button></div>`;
+  };
   const render = () => {
     view.innerHTML = `
       <div class="wo-head spread">
@@ -500,7 +571,8 @@ async function viewWorkout(id) {
           <button class="fold-sum" data-unfold="${e.exercise_id}" aria-label="${esc(e.name)} done, tap to open">${foldText(e)}</button>
           ${e.variants && e.variants.length ? `<div class="seg seg-sm" role="radiogroup" aria-label="Machine for ${esc(e.name)}">${e.variants.map((v) =>
             `<button data-variant="${esc(v)}" role="radio" aria-checked="${v === e.variant}" class="${v === e.variant ? "on" : ""}">${esc(v)}</button>`).join("")}</div>` : ""}
-          ${loadHint(e) ? `<div class="ex-last">${loadHint(e)}</div>` : ""}
+          ${loadHint(e) || e.rep_max ? `<div class="ex-last">${[loadHint(e), e.rep_max ? `${e.rep_min} to ${e.rep_max} reps` : ""].filter(Boolean).join(", ")}</div>` : ""}
+          ${upHint(e)}
           <div class="ex-last">${e.previous.length ? `Last time ${setsText(e.previous)}` : "First time logging this one"}</div>
           ${e.last_note && !e.note ? `<div class="ex-last">Last note: ${esc(e.last_note)}</div>` : ""}
           <table class="sets${e.unilateral ? " uni" : ""}"><thead><tr><th>Set</th>${e.unilateral ? "" : "<th>Last</th>"}<th>kg</th>${e.unilateral ? "<th>Left</th><th>Right</th>" : "<th>Reps</th>"}<th>RIR</th><th><span class="sr">Done</span></th></tr></thead><tbody>
@@ -659,6 +731,17 @@ async function viewWorkout(id) {
           fail(err);
         }
         return;
+      }
+      if (b.dataset.goup) {
+        const e = w.exercises.find((x) => x.exercise_id == b.dataset.goup);
+        b.disabled = true;
+        for (const p of pendingUp(e)) {
+          const upd = { weight: p.to, reps: e.rep_min, ...(e.unilateral ? { reps_r: e.rep_min } : {}) };
+          await patchSet(p.set_id, upd);
+          Object.assign(e.sets.find((x) => x.id === p.set_id), upd);
+        }
+        toast("Weight raised. Reps start again from the bottom of the range");
+        return render();
       }
       if (b.dataset.unfold) { opened.add(b.dataset.unfold); const e = w.exercises.find((x) => x.exercise_id == b.dataset.unfold); return refold(e); }
       if (b.dataset.variant) {
@@ -939,15 +1022,17 @@ async function viewRoutine(id) {
       <h2>Exercises</h2><div class="list">
       ${r.items.map((it, i) => `<details class="item rx" data-i="${i}" ${open.has(i) ? "open" : ""}>
         <summary class="spread"><span><span class="item-title">${esc(it.name)}</span>
-          <span class="small muted">${it.sets} sets${it.rir_plan ? `, RIR ${esc(it.rir_plan.replaceAll(",", " "))}` : ""}, rest ${it.rest_s}s</span></span><span class="muted">›</span></summary>
+          <span class="small muted">${it.sets} sets, ${it.rep_min ? `${it.rep_min} to ${it.reps}` : it.reps} reps${it.rir_plan ? `, RIR ${esc(it.rir_plan.replaceAll(",", " "))}` : ""}, rest ${it.rest_s}s</span></span><span class="muted">›</span></summary>
         <div class="row" style="margin-top:8px">
           <label class="field" style="flex:1">Sets<input inputmode="numeric" pattern="[0-9]*" data-k="sets" value="${it.sets}"></label>
-          <label class="field" style="flex:1">Reps<input inputmode="numeric" pattern="[0-9]*" data-k="reps" value="${it.reps}"></label>
+          <label class="field" style="flex:1">Reps from<input inputmode="numeric" pattern="[0-9]*" data-k="rep_min" value="${it.rep_min || ""}" placeholder="opt."></label>
+          <label class="field" style="flex:1">to<input inputmode="numeric" pattern="[0-9]*" data-k="reps" value="${it.reps}"></label>
           <label class="field" style="flex:1">Rest, sec<input inputmode="numeric" pattern="[0-9]*" data-k="rest_s" value="${it.rest_s}"></label>
         </div>
         <label class="field" style="margin-top:8px">RIR per set (optional)<input data-plan inputmode="numeric" placeholder="e.g. 2 2 0 0 0, or one number for all" value="${esc((it.rir_plan || "").replaceAll(",", " "))}"></label>
         <div class="row" style="margin-top:8px"><button class="btn btn-sm" data-up="${i}" aria-label="Move up">↑ Up</button><button class="btn btn-sm" data-down="${i}" aria-label="Move down">↓ Down</button>
           <button class="btn btn-sm btn-danger" data-rm="${i}" aria-label="Remove">Remove</button></div></details>`).join("")}</div>
+      <p class="small muted" style="margin-top:8px">With a rep range (say 10 to 12), the workout tells you when a set reached the top at the planned RIR: next time that set goes up in weight.</p>
       <button class="btn btn-block" data-add style="margin-top:12px">Add exercise</button>
       <button class="btn btn-primary btn-block btn-big" data-save style="margin-top:22px">Save routine</button>
       ${id !== "new" ? `<button class="btn btn-danger btn-block" data-delete style="margin-top:12px">Delete routine</button>` : ""}`;
@@ -974,7 +1059,8 @@ async function viewRoutine(id) {
       }
       if (b.hasAttribute("data-save")) {
         if (!r.name.trim()) { $("#rname").focus(); return toast("Give the routine a name"); }
-        const items = r.items.map(({ exercise_id, sets, reps, rest_s, rir_plan }) => ({ exercise_id, sets: sets || 1, reps: reps || 1, rest_s: Math.min(rest_s, 900), rir_plan: rir_plan || "" }));
+        const items = r.items.map(({ exercise_id, sets, reps, rep_min, rest_s, rir_plan }) => ({ exercise_id, sets: sets || 1, reps: reps || 1,
+          rep_min: rep_min && rep_min < reps ? rep_min : null, rest_s: Math.min(rest_s, 900), rir_plan: rir_plan || "" }));
         await api(id === "new" ? "routines" : `routines/${id}`, { method: id === "new" ? "POST" : "PUT", body: { user: S.user, name: r.name, items } });
         toast("Routine saved");
         location.hash = "#/routines";

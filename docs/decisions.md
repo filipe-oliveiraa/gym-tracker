@@ -43,3 +43,9 @@ A recipe is a `foods` row (`source` `recipe`) with its ingredients in `recipe_it
 
 ## Week averages count logged days only
 An empty day in the food log almost always means "did not log", not "ate nothing". Averaging over 7 days would understate intake, so the week view averages over the days with at least one entry and says how many that was.
+
+## Progression is a hint, never automatic
+The app could raise weights by itself when a set hits the top of its rep range, but a bad day, a different machine or a deload would then fight the prefill. It shows the suggestion with the exact new weight and one Apply button instead; prefill keeps showing what was actually done last time.
+
+## Cardio is logged by hand
+The protocol asks for cardio twice a week. Apple Health is not reachable from a web app, so sessions are logged by hand (type, minutes, average heart rate), with a weekly count against a goal stored per person in `user_settings`.

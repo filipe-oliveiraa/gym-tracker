@@ -223,15 +223,34 @@ def main():
             page.locator("#ex-q").fill("Bench Press")
             page.locator(".pick", has_text="Bench Press").first.click()
             page.locator("details.rx [data-plan]").fill("2 0")
+            page.locator('details.rx [data-k="rep_min"]').fill("3")       # rep range 3 to 5
+            page.locator('details.rx [data-k="reps"]').fill("5")
             page.get_by_role("button", name="Save routine").click()
             expect(page.locator("#view")).to_contain_text("1 exercise")
             shot("routines")
             page.get_by_role("link", name="‹ Train").click()
             page.get_by_role("button", name="Start Push").click()
             expect(page.locator("section.ex", has_text="Bench Press")).to_be_visible()
+            # Last time both sets reached 5 reps (top of the range): the app says go up, Apply raises the weight
+            hint = page.locator(".up-hint")
+            expect(hint).to_contain_text("Go up")
+            expect(hint).to_contain_text("62.5 to 65 kg")
+            shot("progression")
+            hint.get_by_role("button", name="Apply").click()
+            expect(page.get_by_label("Weight, set 1")).to_have_value("65")
+            expect(page.get_by_label("Reps, set 1")).to_have_value("3")
+            expect(page.locator(".up-hint")).to_have_count(0)
             page.once("dialog", lambda d: d.accept())
             page.get_by_role("button", name="Discard workout").click()
             expect(page.get_by_role("button", name="Start empty workout")).to_be_visible()
+
+            # Cardio: log a session from Train, the week count goes up
+            page.get_by_role("button", name="Log cardio").click()
+            page.locator(".sheet").get_by_role("button", name="Bike").click()
+            page.locator(".sheet").get_by_role("button", name="Save cardio").click()
+            expect(page.locator("#view")).to_contain_text("1 of 2 this week")
+            expect(page.locator("#view")).to_contain_text("Bike, 35 min")
+            shot("cardio")
 
             # Machines: name two cable towers on the exercise, then pick one inside a workout
             page.locator('#tabs a[data-tab="progress"]').click()

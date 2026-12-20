@@ -20,11 +20,12 @@ from pydantic import BaseModel, Field
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "1.12.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "1.13.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 TAGS = [
     {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
     {"name": "Exercises", "description": "Shared exercise catalogue and per-person statistics."},
-    {"name": "Routines", "description": "Per-person workout templates."},
+    {"name": "Routines", "description": "Per-person workout templates, with rep ranges for progression hints."},
+    {"name": "Cardio", "description": "Cardio sessions per person and a weekly goal."},
     {"name": "Progress", "description": "Summaries and CSV export."},
     {"name": "Nutrition", "description": "Foods (Open Food Facts cache and hand-made), what each person ate, goals."},
     {"name": "Data", "description": "Bulk export and import for scripts and agents. Import is dry-run by default, "
@@ -380,6 +381,8 @@ class RoutineItem(BaseModel):
     sets: int = Field(3, ge=1, le=20)
     reps: int = Field(10, ge=1, le=100)
     rest_s: int = Field(120, ge=0, le=900)
+    rep_min: int | None = Field(None, ge=1, le=100,
+                                description="Bottom of the rep range; `reps` is the top. Set both for progression hints")
     rir_plan: str = Field("", max_length=60, pattern=r"^[0-9 ,]*$",
                           description="Target RIR per set, e.g. '2,2,0,0,0'; one value applies to every set; empty = none")
 
@@ -404,7 +407,7 @@ def routine_full(rid):
     r = q1("SELECT * FROM routines WHERE id = ?", (rid,))
     if not r:
         raise HTTPException(404)
-    r["items"] = q("""SELECT ri.exercise_id, ri.sets, ri.reps, ri.rest_s, ri.rir_plan, e.name FROM routine_items ri
+    r["items"] = q("""SELECT ri.exercise_id, ri.sets, ri.reps, ri.rep_min, ri.rest_s, ri.rir_plan, e.name FROM routine_items ri
                       JOIN exercises e ON e.id = ri.exercise_id WHERE routine_id = ? ORDER BY position""", (rid,))
     return r
 
@@ -418,8 +421,9 @@ def save_items(rid, items):
     ex("DELETE FROM routine_items WHERE routine_id = ?", (rid,))
     for i, it in enumerate(items):
         plan = ",".join(str(v) for v in parse_plan(it.rir_plan))
-        ex("INSERT INTO routine_items(routine_id, exercise_id, position, sets, reps, rest_s, rir_plan) VALUES (?,?,?,?,?,?,?)",
-           (rid, it.exercise_id, i, it.sets, it.reps, it.rest_s, plan))
+        rep_min = it.rep_min if it.rep_min and it.rep_min < it.reps else None
+        ex("""INSERT INTO routine_items(routine_id, exercise_id, position, sets, reps, rep_min, rest_s, rir_plan)
+              VALUES (?,?,?,?,?,?,?,?)""", (rid, it.exercise_id, i, it.sets, it.reps, rep_min, it.rest_s, plan))
 
 
 @app.post("/api/routines", tags=["Routines"])
@@ -532,12 +536,12 @@ def default_variant(user, exercise_id, wid):
     return r["variant"] if r and r["variant"] in vs else vs[0]
 
 
-def add_exercise_to(workout, exercise_id, n_sets=1, reps=None, rest_s=120, rir_plan=""):
+def add_exercise_to(workout, exercise_id, n_sets=1, reps=None, rest_s=120, rir_plan="", rep_min=None):
     wid = workout["id"]
     pos = q1("SELECT COALESCE(MAX(position) + 1, 0) AS p FROM workout_exercises WHERE workout_id = ?", (wid,))["p"]
     variant = default_variant(workout["user"], exercise_id, wid)
-    ex("INSERT OR IGNORE INTO workout_exercises(workout_id, exercise_id, position, rest_s, variant) VALUES (?,?,?,?,?)",
-       (wid, exercise_id, pos, rest_s, variant))
+    ex("""INSERT OR IGNORE INTO workout_exercises(workout_id, exercise_id, position, rest_s, variant, rep_min, rep_max)
+          VALUES (?,?,?,?,?,?,?)""", (wid, exercise_id, pos, rest_s, variant, rep_min, reps if rep_min else None))
     prev = last_session(workout["user"], exercise_id, wid, variant or None)
     start = q1("SELECT COUNT(*) AS c FROM sets WHERE workout_id = ? AND exercise_id = ?", (wid, exercise_id))["c"]
     uni = q1("SELECT unilateral FROM exercises WHERE id = ?", (exercise_id,))["unilateral"]
@@ -552,13 +556,46 @@ def add_exercise_to(workout, exercise_id, n_sets=1, reps=None, rest_s=120, rir_p
               VALUES (?,?,?,?,?,?,?,?)""", (wid, exercise_id, start + i, p["weight"], left, right, kind, target))
 
 
+# ---------- double progression ----------
+# Work in a rep range (say 10 to 12). When a set reached the top of the range at the planned RIR last time,
+# that set goes up in weight next time and the reps start again from the bottom.
+
+DEFAULT_STEP = {("Barbell", "each"): 1.25, ("Barbell", "total"): 2.5, ("Dumbbell", "each"): 2.0}
+
+
+def next_weight(user, e, weight):
+    """The next weight up: the smallest heavier weight you have used on this exercise and machine (machine stacks
+    have uneven steps, 27 > 32 > 36), else a standard step for the equipment."""
+    step = DEFAULT_STEP.get((e["equipment"], e["weight_mode"]), 1.0 if e["weight_mode"] == "each" else 2.5)
+    used = sorted({h["weight"] for h in done_sets(user, e["exercise_id"], variant=e.get("variant") or None)})
+    heavier = [x for x in used if x > weight]
+    if heavier and heavier[0] - weight <= step * 3:
+        return heavier[0]
+    return round(weight + step, 2)
+
+
+def progression(user, we):
+    """Sets ready to go up: last time, on the same machine, the set reached the top of the range with at least the
+    planned RIR left (or no RIR recorded). Unilateral sets count the weaker side."""
+    out = []
+    for i, p in enumerate(we["previous"]):
+        if p["kind"] != "normal" or p["weight"] <= 0 or i >= len(we["sets"]):
+            continue
+        reps = min(p["reps"], p["reps_r"]) if p["reps_r"] is not None else p["reps"]
+        on_plan = p["target_rir"] is None or p["rir"] is None or p["rir"] >= p["target_rir"]
+        if reps >= we["rep_max"] and on_plan:
+            out.append({"position": we["sets"][i]["position"], "set_id": we["sets"][i]["id"], "from": p["weight"],
+                        "to": next_weight(user, we, p["weight"])})
+    return out
+
+
 def workout_full(wid):
     w = q1("SELECT * FROM workouts WHERE id = ?", (wid,))
     if not w:
         raise HTTPException(404)
     w["exercises"] = []
-    for we in q("""SELECT we.exercise_id, we.rest_s, we.note, we.superset, we.variant, e.variants, e.name, e.muscle,
-                          e.equipment, e.weight_mode, e.unilateral
+    for we in q("""SELECT we.exercise_id, we.rest_s, we.note, we.superset, we.variant, we.rep_min, we.rep_max, e.variants,
+                          e.name, e.muscle, e.equipment, e.weight_mode, e.unilateral
                    FROM workout_exercises we
                    JOIN exercises e ON e.id = we.exercise_id WHERE workout_id = ? ORDER BY we.position""", (wid,)):
         we["sets"] = q("""SELECT id, position, weight, reps, reps_r, done, kind, target_rir, rir FROM sets
@@ -570,6 +607,7 @@ def workout_full(wid):
                      WHERE x.user = ? AND s.exercise_id = ? AND s.done = 1 AND s.kind = 'normal' AND x.id != ?""",
                   (w["user"], we["exercise_id"], wid))
         we["best_weight"] = best["m"] or 0
+        we["progress"] = progression(w["user"], we) if we["rep_max"] else []
         w["exercises"].append(we)
     return w
 
@@ -622,7 +660,7 @@ def start_workout(body: WorkoutIn):
                  (body.user, name, body.routine_id, started))
         w = q1("SELECT * FROM workouts WHERE id = ?", (wid,))
         for it in (routine or {}).get("items", []):
-            add_exercise_to(w, it["exercise_id"], it["sets"], it["reps"], it["rest_s"], it["rir_plan"])
+            add_exercise_to(w, it["exercise_id"], it["sets"], it["reps"], it["rest_s"], it["rir_plan"], it["rep_min"])
     return workout_full(wid)
 
 
@@ -932,7 +970,9 @@ class ExportRoutineItem(BaseModel):
     name: str
     sets: int
     reps: int
+    rep_min: int | None = None
     rest_s: int
+    rir_plan: str = ""
 
 
 class ExportRoutine(BaseModel):
@@ -1759,6 +1799,75 @@ def nutrition_history(user: str, days: int = Query(30, ge=1, le=400),
                 GROUP BY l.day ORDER BY l.day""", (user, since, end.isoformat()))
     return [{k: (round(v, 1) if isinstance(v, float) else v) for k, v in r.items()} for r in rows]
 
+
+
+# ---------- cardio ----------
+# The protocol asks for cardio sessions every week (e.g. 2 x 35 min at 120 to 150 bpm). Logged by hand.
+
+CARDIO_KINDS = ("Treadmill", "Bike", "Elliptical", "Stairs", "Outdoor", "Other")
+
+
+class CardioIn(BaseModel):
+    user: str
+    day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$", description="Local date")
+    kind: Literal["Treadmill", "Bike", "Elliptical", "Stairs", "Outdoor", "Other"] = "Treadmill"
+    minutes: int = Field(ge=1, le=600)
+    avg_bpm: int | None = Field(None, ge=40, le=230)
+    notes: str = Field("", max_length=200)
+
+
+class CardioGoal(BaseModel):
+    user: str
+    per_week: int = Field(ge=0, le=14)
+
+
+def setting(user, key, default=None):
+    r = q1("SELECT value FROM user_settings WHERE user = ? AND key = ?", (user, key))
+    return r["value"] if r else default
+
+
+def week_start(day: date) -> date:
+    return day - timedelta(days=day.weekday())  # Monday
+
+
+@app.get("/api/cardio", tags=["Cardio"], summary="Cardio sessions and this week's count")
+def list_cardio(user: str, days: int = Query(7, ge=1, le=400),
+                until: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+    """Sessions in the `days` days ending on `until` (default today), newest first, plus the weekly goal and how
+    many sessions are logged in the current week (Monday to Sunday)."""
+    check_user(user)
+    end = date.fromisoformat(until) if until else datetime.now(UTC).astimezone().date()
+    rows = q("SELECT * FROM cardio WHERE user = ? AND day > ? AND day <= ? ORDER BY day DESC, id DESC",
+             (user, (end - timedelta(days=days)).isoformat(), end.isoformat()))
+    today = datetime.now(UTC).astimezone().date()
+    week = q1("SELECT COUNT(*) AS n, COALESCE(SUM(minutes), 0) AS m FROM cardio WHERE user = ? AND day >= ? AND day <= ?",
+              (user, week_start(today).isoformat(), today.isoformat()))
+    return {"sessions": rows, "goal_per_week": int(setting(user, "cardio_per_week", "2")),
+            "this_week": week["n"], "this_week_minutes": week["m"]}
+
+
+@app.post("/api/cardio", tags=["Cardio"], summary="Log a cardio session")
+def add_cardio(body: CardioIn):
+    check_user(body.user)
+    if date.fromisoformat(body.day) > datetime.now(UTC).astimezone().date():
+        raise HTTPException(422, "That day has not happened yet")
+    cid = ex("INSERT INTO cardio(user, day, kind, minutes, avg_bpm, notes, created_at) VALUES (?,?,?,?,?,?,?)",
+             (body.user, body.day, body.kind, body.minutes, body.avg_bpm, body.notes.strip(), now()))
+    return q1("SELECT * FROM cardio WHERE id = ?", (cid,))
+
+
+@app.delete("/api/cardio/{cid}", tags=["Cardio"], summary="Remove a cardio session")
+def delete_cardio(cid: int):
+    ex("DELETE FROM cardio WHERE id = ?", (cid,))
+    return {"ok": True}
+
+
+@app.put("/api/cardio/goal", tags=["Cardio"], summary="Sessions per week to aim for")
+def set_cardio_goal(body: CardioGoal):
+    check_user(body.user)
+    ex("""INSERT INTO user_settings(user, key, value) VALUES (?, 'cardio_per_week', ?)
+          ON CONFLICT(user, key) DO UPDATE SET value = excluded.value""", (body.user, str(body.per_week)))
+    return {"per_week": body.per_week}
 
 
 # ---------- rest timer push (through the Home Assistant companion app) ----------

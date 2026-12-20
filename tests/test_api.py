@@ -768,3 +768,46 @@ def test_nutrition_history_window(client):
     assert [x["day"] for x in h] == ["2026-12-08", "2026-12-14"] and h[0]["kcal"] == 260
     h = client.get("/api/nutrition/history", params={"user": "Filipe", "days": 7, "until": "2026-12-07"}).json()
     assert [x["day"] for x in h] == ["2026-12-01", "2026-12-07"]
+
+
+
+def test_double_progression_hints(client):
+    bench = ex_id(client, "Bench Press")
+    rid = client.post("/api/routines", json={"user": "Filipe", "name": "Push", "items": [
+        {"exercise_id": bench, "sets": 3, "reps": 12, "rep_min": 10, "rir_plan": "2,2,0"}]}).json()["id"]
+    assert client.get("/api/routines", params={"user": "Filipe"}).json()[0]["items"][0]["rep_min"] == 10
+    w = client.post("/api/workouts", json={"user": "Filipe", "routine_id": rid}).json()
+    e = w["exercises"][0]
+    assert (e["rep_min"], e["rep_max"]) == (10, 12) and e["progress"] == []   # nothing to compare with yet
+    # set 1: 12 reps at RIR 2 (top of range, on plan); set 2: 12 reps but RIR 1 (harder than planned); set 3: 10 reps
+    for s, (wt, reps, rir) in zip(e["sets"], [(60, 12, 2), (60, 12, 1), (60, 10, 0)], strict=True):
+        client.patch(f"/api/sets/{s['id']}", json={"weight": wt, "reps": reps, "rir": rir, "done": True})
+    client.patch(f"/api/workouts/{w['id']}", json={"finish": True})
+    w2 = client.post("/api/workouts", json={"user": "Filipe", "routine_id": rid}).json()
+    p = w2["exercises"][0]["progress"]
+    assert [(x["position"], x["from"], x["to"]) for x in p] == [(0, 60, 62.5)]      # barbell total: +2.5 kg
+    # with a heavier weight already used, the step follows your own weights
+    client.patch(f"/api/sets/{w2['exercises'][0]['sets'][1]['id']}", json={"weight": 65, "reps": 8, "done": True})
+    client.patch(f"/api/workouts/{w2['id']}", json={"finish": True})
+    from app import main
+    e3 = {"exercise_id": bench, "equipment": "Barbell", "weight_mode": "total", "variant": ""}
+    assert main.next_weight("Filipe", e3, 60) == 65 and main.next_weight("Filipe", e3, 65) == 67.5
+
+
+def test_cardio_log_and_goal(client):
+    today = date.today()
+    r = client.post("/api/cardio", json={"user": "Filipe", "day": today.isoformat(), "kind": "Bike", "minutes": 35,
+                                         "avg_bpm": 135})
+    assert r.status_code == 200 and r.json()["kind"] == "Bike"
+    old = client.post("/api/cardio", json={"user": "Filipe", "day": (today - timedelta(days=10)).isoformat(),
+                                           "minutes": 30}).json()
+    c = client.get("/api/cardio", params={"user": "Filipe"}).json()
+    assert c["goal_per_week"] == 2 and c["this_week"] == 1 and c["this_week_minutes"] == 35 and len(c["sessions"]) == 1
+    assert client.put("/api/cardio/goal", json={"user": "Filipe", "per_week": 3}).json() == {"per_week": 3}
+    assert client.get("/api/cardio", params={"user": "Filipe", "days": 30}).json()["goal_per_week"] == 3
+    assert len(client.get("/api/cardio", params={"user": "Filipe", "days": 30}).json()["sessions"]) == 2
+    assert client.get("/api/cardio", params={"user": "Sofia"}).json()["this_week"] == 0
+    client.delete(f"/api/cardio/{old['id']}")
+    assert len(client.get("/api/cardio", params={"user": "Filipe", "days": 30}).json()["sessions"]) == 1
+    tomorrow = (today + timedelta(days=1)).isoformat()
+    assert client.post("/api/cardio", json={"user": "Filipe", "day": tomorrow, "minutes": 30}).status_code == 422

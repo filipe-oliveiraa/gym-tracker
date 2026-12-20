@@ -202,6 +202,30 @@ MIGRATIONS: list[tuple[int, str]] = [
         );
         ALTER TABLE foods ADD COLUMN cooked_g REAL
     """),
+    # Double progression: a rep range per routine exercise (reps = top of the range), copied into the workout.
+    # Cardio sessions and small per-person settings (cardio goal per week).
+    (11, """
+        ALTER TABLE routine_items ADD COLUMN rep_min INTEGER;
+        ALTER TABLE workout_exercises ADD COLUMN rep_min INTEGER;
+        ALTER TABLE workout_exercises ADD COLUMN rep_max INTEGER;
+        CREATE TABLE IF NOT EXISTS cardio (
+            id INTEGER PRIMARY KEY,
+            user TEXT NOT NULL,
+            day TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'Treadmill',
+            minutes INTEGER NOT NULL,
+            avg_bpm INTEGER,
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS cardio_user_day ON cardio(user, day);
+        CREATE TABLE IF NOT EXISTS user_settings (
+            user TEXT NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            PRIMARY KEY (user, key)
+        )
+    """),
 ]
 
 
