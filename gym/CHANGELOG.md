@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.0
+### Features
+- Compact Train and Home; routines manager with rotation order
+
 ## 0.18.0
 ### Features
 - Start the next routine from Home after a workout; add a forgotten workout to a past day
