@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0
+### Features
+- Warm-up sets, supersets done in rounds, a note per exercise, and a typo warning on weights
+
 ## 0.10.0
 ### Features
 - Live barcode camera by default (plain address forwards to HTTPS), label check and edit food, Open Food Facts search when nothing matches, food summary on Home, food CSV and JSON export, no red over goals
