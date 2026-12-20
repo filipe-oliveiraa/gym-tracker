@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+### Features
+- add-on watchdog restarts the app if it stops answering
+- API docs with Swagger UI at /api/docs, served from the Pi (no internet needed)
+### Fixes
+- watchdog uses the image healthcheck (add-on linter rejects the old watchdog key)
+
 ## 0.3.0
 - Data API for scripts and agents, documented in OpenAPI (`/api/openapi.json`, also in `docs/openapi.json`):
   - `GET /api/export.json`: everything as JSON, filter by person and date.
