@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install -q -r gym/requirements.txt pytest httpx ruff
+        run: pip install -q -r gym/requirements.txt pytest httpx ruff==0.16.9
       - name: Lint Python
         run: ruff check gym tests
       - name: Check JavaScript syntax

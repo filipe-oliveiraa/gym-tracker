@@ -4,7 +4,7 @@ import io
 import json
 import os
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -59,7 +59,7 @@ def ex(sql, args=()):
 
 
 def now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def e1rm(weight, reps):
@@ -327,7 +327,7 @@ def start_workout(body: WorkoutIn):
     if routine:
         name = routine["name"]
     else:
-        hour = datetime.now(timezone.utc).astimezone().hour  # TZ comes from the Supervisor
+        hour = datetime.now(UTC).astimezone().hour  # TZ comes from the Supervisor
         name = "Morning workout" if hour < 12 else "Afternoon workout" if hour < 18 else "Evening workout"
     with _lock:
         wid = ex("INSERT INTO workouts(user, name, routine_id, started_at) VALUES (?,?,?,?)",
@@ -440,13 +440,13 @@ def delete_set(sid: int):
 @app.get("/api/summary")
 def get_summary(user: str):
     check_user(user)
-    since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    since = (datetime.now(UTC) - timedelta(days=7)).isoformat()
     week = q1("SELECT COUNT(*) AS c FROM workouts WHERE user = ? AND ended_at IS NOT NULL AND started_at >= ?",
               (user, since))["c"]
     total = q1("SELECT COUNT(*) AS c FROM workouts WHERE user = ? AND ended_at IS NOT NULL", (user,))["c"]
     # Weekly counts for the last 12 weeks, oldest first
     weeks = []
-    start_of_week = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    start_of_week = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     start_of_week -= timedelta(days=start_of_week.weekday())
     for i in range(11, -1, -1):
         a, b = start_of_week - timedelta(weeks=i), start_of_week - timedelta(weeks=i - 1)
@@ -454,7 +454,7 @@ def get_summary(user: str):
                            AND started_at >= ? AND started_at < ?""", (user, a.isoformat(), b.isoformat()))["c"])
     # PRs set in the last 30 days: best e1RM per exercise beating everything before it
     recent = []
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    cutoff = (datetime.now(UTC) - timedelta(days=30)).isoformat()
     for e in q("""SELECT DISTINCT s.exercise_id, x.name FROM sets s JOIN workouts w ON w.id = s.workout_id
                   JOIN exercises x ON x.id = s.exercise_id WHERE w.user = ? AND s.done = 1 AND w.started_at >= ?""",
                (user, cutoff)):

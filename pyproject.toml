@@ -1,5 +1,15 @@
+[project]
+name = "gym-tracker"
+version = "0"
+requires-python = ">=3.12"
+
 [tool.pytest.ini_options]
 pythonpath = ["gym"]
 
 [tool.ruff]
 line-length = 130
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["B008"]
