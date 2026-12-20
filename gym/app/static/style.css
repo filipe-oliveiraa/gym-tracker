@@ -195,3 +195,9 @@ details summary { cursor: pointer; padding: 8px 0; }
 /* drop sets hang under the set they continue */
 .sets tr.drop td.n .setno { color: var(--blue); font-size: 18px; display: inline-flex; align-items: center; justify-content: center; }
 .sets tr.drop td.in input { font-size: 17px; }
+/* scanner: aiming box over the live camera */
+.cam-wrap { position: relative; margin-top: 12px; }
+.cam-wrap .cam { margin-top: 0; }
+.cam-aim { position: absolute; left: 10%; right: 10%; top: 25%; bottom: 25%; border: 3px solid var(--blue); border-radius: 10px;
+  box-shadow: 0 0 0 999px rgba(10, 13, 18, .35); pointer-events: none; }
+.cam-wrap { overflow: hidden; border-radius: 12px; }

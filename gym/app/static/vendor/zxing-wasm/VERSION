@@ -1,0 +1,1 @@
+zxing-wasm 3.1.9 (npm, MIT; zxing-cpp, Apache-2.0). Reader build only, IIFE (global ZXingWASM) + zxing_reader.wasm. Loaded only when scanning.

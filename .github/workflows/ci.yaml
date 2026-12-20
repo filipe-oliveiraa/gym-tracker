@@ -57,7 +57,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install -q -r gym/requirements.txt playwright "python-barcode[images]" && python -m playwright install --with-deps chromium
+        run: |
+          which ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
+          pip install -q -r gym/requirements.txt playwright "python-barcode[images]" && python -m playwright install --with-deps chromium
       - name: End-to-end
         run: python tests/e2e.py --shots /tmp/shots
       - name: Screenshots

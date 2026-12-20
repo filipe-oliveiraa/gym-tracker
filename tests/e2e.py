@@ -39,6 +39,39 @@ def barcode_png(path):
     return code.get_fullcode()
 
 
+def fake_camera(path, ean_png):
+    """A 1280x720 y4m 'camera' showing the barcode tilted 25 degrees, a bit blurred, on a busy background."""
+    from PIL import Image, ImageFilter
+    bc = Image.open(ean_png).convert("RGB")
+    bc = bc.resize((int(bc.width * 0.9), int(bc.height * 0.9))).rotate(25, expand=True, fillcolor=(235, 230, 220))
+    frame = Image.new("RGB", (1280, 720), (60, 70, 80))
+    frame.paste(bc, ((1280 - bc.width) // 2, (720 - bc.height) // 2))
+    frame = frame.filter(ImageFilter.GaussianBlur(1.2))
+    png = Path(path).with_suffix(".png")
+    frame.save(png)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-loop", "1", "-i", str(png), "-t", "3", "-r", "10",
+                    "-pix_fmt", "yuv420p", str(path)], check=True)
+
+
+def live_scan_check(port, data, chrome):
+    """Live camera scanning on a secure origin (localhost), fed by a fake camera showing a tilted barcode."""
+    y4m = Path(data) / "cam.y4m"
+    fake_camera(y4m, Path(data) / "ean.png")
+    with sync_playwright() as p:
+        browser = p.chromium.launch(**({"executable_path": chrome} if chrome else {}), args=[
+            "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", f"--use-file-for-fake-video-capture={y4m}"])
+        page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        base = f"http://127.0.0.1:{port}/"
+        page.goto(base)
+        page.get_by_role("button", name="Sofia").click()
+        page.locator('#tabs a[data-tab="food"]').click()
+        page.get_by_role("button", name="Scan or add food").click()
+        page.get_by_role("button", name="Scan", exact=True).click()
+        expect(page.locator(".cam-aim")).to_be_visible()
+        expect(page.locator(".sheet h1")).to_contain_text("Iogurte grego", timeout=20000)   # read by itself
+        browser.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--chrome")
@@ -231,6 +264,7 @@ def main():
             shot("home")
             assert not errors, errors
             browser.close()
+        live_scan_check(port, data, args.chrome)
         print("e2e OK")
     finally:
         server.terminate()

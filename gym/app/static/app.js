@@ -858,33 +858,48 @@ const labelCheck = (f) => {
 };
 const sourceBadge = (f) => `<span class="chip">${f.source === "off" ? "Open Food Facts" : "Your food"}</span>`;
 
-// Loads the barcode library only when someone scans (330 KB)
+// Barcode decoding: zxing-cpp compiled to WebAssembly, loaded only when someone scans (about 1 MB, cached).
+// Much more tolerant of tilt, curved packs and blur than the old JavaScript port.
+const BARCODE_FORMATS = ["EAN13", "EAN8", "UPCA", "UPCE"];
 function zxing() {
-  if (window.ZXing) return Promise.resolve(window.ZXing);
+  if (window.ZXingWASM?.__ready) return Promise.resolve(window.ZXingWASM);
   return new Promise((ok, ko) => {
     const sc = document.createElement("script");
-    sc.src = "static/vendor/zxing/zxing.min.js?v=0.21.3";
-    sc.onload = () => ok(window.ZXing); sc.onerror = () => ko(new Error("barcode library did not load"));
+    sc.src = "static/vendor/zxing-wasm/zxing-reader.js?v=3.1.9";
+    sc.onload = () => {
+      window.ZXingWASM.prepareZXingModule({ overrides: { locateFile: (p) => (p.endsWith(".wasm") ? "static/vendor/zxing-wasm/zxing_reader.wasm?v=3.1.9" : p) }, fireImmediately: true });
+      window.ZXingWASM.__ready = true;
+      ok(window.ZXingWASM);
+    };
+    sc.onerror = () => ko(new Error("barcode library did not load"));
     document.head.appendChild(sc);
   });
 }
+// EAN/UPC check digit, so a misread never reaches the lookup
+const validEan = (c) => {
+  if (!/^\d{8}$|^\d{12,13}$/.test(c)) return false;
+  const d = c.padStart(13, "0").split("").map(Number);
+  const sum = d.slice(0, 12).reduce((a, x, i) => a + x * (i % 2 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === d[12];
+};
 
 // Returns a barcode string or null. Live camera on the secure address; a photo of the barcode otherwise.
 function scanBarcode() {
   return new Promise(async (resolve) => {
-    let reader, Z;
+    let Z, stream = null, timer = null, closed = false;
     try { Z = await zxing(); } catch (e) { fail(e); return resolve(null); }
-    const hints = new Map([[Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E]]]);
-    const done = (code) => { try { reader?.reset(); } catch (e) { /* ignore */ } closeSheet(); resolve(code); };
+    const stop = () => { closed = true; clearTimeout(timer); stream?.getTracks().forEach((t) => t.stop()); };
+    const done = (code) => { stop(); closeSheet(); resolve(code); };
     const live = window.isSecureContext && navigator.mediaDevices?.getUserMedia;
     const sh = openSheet(`
       <div class="spread"><h1 style="margin:0">Scan barcode</h1><button class="btn-link" data-x>Cancel</button></div>
-      ${live ? `<video id="cam" class="cam" playsinline muted></video><p class="muted small">Point the camera at the barcode. It reads by itself.</p>`
+      ${live ? `<div class="cam-wrap"><video id="cam" class="cam" playsinline muted autoplay></video><div class="cam-aim"></div></div>
+          <p class="muted small" id="camhint">Hold the barcode inside the box, about 15 cm away. It reads by itself.</p>`
         : `<p><b>The camera needs the secure address.</b> ${S.config.https_url
              ? `Open it once and add it to the home screen.</p><a class="btn btn-primary btn-block btn-big" href="${esc(S.config.https_url)}#/food">Open the secure version</a>`
-             : `HTTPS is not set up on the Pi yet (5 minutes, once: runbook "Turn on HTTPS").</p>`}
-           <details style="margin-top:12px"><summary class="small muted">Use a photo instead</summary>
-             <label class="btn btn-block" style="margin-top:8px">Take photo<input id="snap" type="file" accept="image/*" capture="environment" hidden></label></details>`}
+             : `HTTPS is not set up on the Pi yet (5 minutes, once: runbook "Turn on HTTPS").</p>`}`}
+      <details style="margin-top:12px"><summary class="small muted">Use a photo instead</summary>
+        <label class="btn btn-block" style="margin-top:8px">Take photo<input id="snap" type="file" accept="image/*" capture="environment" hidden></label></details>
       <label class="field" style="margin-top:14px">Or type the number<input id="code" inputmode="numeric" pattern="[0-9]*" placeholder="5601234567890"></label>
       <button class="btn btn-block" data-typed style="margin-top:8px">Look up</button>`);
     sh.onclick = (ev) => { if (ev.target === sh) done(null); };
@@ -893,20 +908,49 @@ function scanBarcode() {
       if (b?.hasAttribute("data-x")) done(null);
       if (b?.hasAttribute("data-typed")) { const c = $("#code", sh).value.replace(/\D/g, ""); if (c.length >= 6) done(c); }
     };
-    reader = new Z.BrowserMultiFormatReader(hints);
-    if (live) {
-      reader.decodeFromConstraints({ video: { facingMode: "environment" } }, $("#cam", sh), (res) => { if (res) done(res.getText()); })
-        .catch((e) => toast("Camera not available: " + e.message));
-    } else {
-      $("#snap", sh).onchange = async (ev) => {
-        const file = ev.target.files[0];
-        if (!file) return;
-        const url = URL.createObjectURL(file);
-        try { done((await reader.decodeFromImageUrl(url)).getText()); }
-        catch (e) { toast("No barcode found in the photo. Try closer, or type the number."); }
-        finally { URL.revokeObjectURL(url); }
-      };
-    }
+    const opts = { formats: BARCODE_FORMATS, tryHarder: true, tryRotate: true, tryInvert: false, maxNumberOfSymbols: 1 };
+    $("#snap", sh).onchange = async (ev) => {
+      const file = ev.target.files[0];
+      if (!file) return;
+      const r = (await Z.readBarcodes(file, opts)).find((x) => x.isValid && validEan(x.text));
+      if (r) done(r.text); else toast("No barcode found in the photo. Try closer, or type the number.");
+    };
+    if (!live) return;
+    try {
+      // Full HD and continuous focus: the default 640x480 stream is too coarse for a 3 cm barcode
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
+        facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: "continuous" }] } });
+    } catch (e) { $("#camhint", sh).textContent = "Camera not available: " + e.message + ". Use a photo or type the number."; return; }
+    if (closed) return stop();
+    const track = stream.getVideoTracks()[0];
+    try {
+      // A little zoom lets you hold the pack farther away, where the lens can focus
+      const caps = track.getCapabilities?.() || {};
+      if (caps.zoom) await track.applyConstraints({ advanced: [{ zoom: Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1.6)) }] });
+    } catch (e) { /* not supported */ }
+    const video = $("#cam", sh);
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    let last = null;
+    const tick = async () => {
+      if (closed) return;
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (vw) {
+        // Decode the aiming box (centre 80% x 50%) at full camera resolution
+        const cw = Math.round(vw * 0.8), ch = Math.round(vh * 0.5);
+        canvas.width = cw; canvas.height = ch;
+        ctx.drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, cw, ch);
+        try {
+          const r = (await Z.readBarcodes(ctx.getImageData(0, 0, cw, ch), opts)).find((x) => x.isValid && validEan(x.text));
+          // Two identical reads in a row before accepting: no false positives from a blurred frame
+          if (r) { if (r.text === last) { if (navigator.vibrate) navigator.vibrate(30); return done(r.text); } last = r.text; }
+        } catch (e) { /* keep trying */ }
+      }
+      timer = setTimeout(tick, 80);
+    };
+    tick();
   });
 }
 

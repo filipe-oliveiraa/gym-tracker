@@ -1,1 +1,0 @@
-@zxing/library 0.21.3 (npm), MIT. Vendored for barcode scanning without a CDN. Loaded only when scanning.
