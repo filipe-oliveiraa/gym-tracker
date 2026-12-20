@@ -1,7 +1,7 @@
 # Backlog
 
 ## Next
-- RIR per set with a target per exercise, drop sets (in progress).
+- RIR trends per exercise (average RIR at a given weight over time) and an RIR-based suggestion for the next weight.
 - Import Filipe's old notes as history (needs the notes; write a one-off parser and import through the API).
 - Warm-up sets: mark a set as warm-up so it never counts for records or volume.
 - Supersets: group two exercises and alternate, with one rest timer.
@@ -18,6 +18,7 @@
 - Reorder exercises inside a workout.
 
 ## Done
+- RIR per set (target and actual, routine plans like 2 2 0 0 0), drop sets, exercise menu.
 - Warm-up sets, supersets, notes per exercise, typo warning on weights.
 - Rest push through HA; HTTPS as default address; label check and edit food; food exports; no red over goals.
 - Food tracking: Open Food Facts barcodes and search, hand-made foods, meals, goals, repeat yesterday.
