@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+### Features
+- Live barcode camera by default (plain address forwards to HTTPS), label check and edit food, Open Food Facts search when nothing matches, food summary on Home, food CSV and JSON export, no red over goals
+- Rest over notification on a locked phone through the Home Assistant app
+
 ## 0.9.0
 ### Features
 - Live macro bars while adding food (now, plus this food, what is left), minus/plus and slider for the amount, goals in grams or % of calories
