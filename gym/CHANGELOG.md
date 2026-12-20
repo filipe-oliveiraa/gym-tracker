@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0
+### Features
+- Train tab with day navigation; Home becomes a summary with the next routine
+
 ## 0.15.0
 ### Features
 - Machines per exercise (big vs small cable tower keep their own last weights)
