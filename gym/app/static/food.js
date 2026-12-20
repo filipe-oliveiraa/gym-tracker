@@ -188,7 +188,8 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
       try {
         results = await api(`foods?user=${U()}&q=${encodeURIComponent(term)}${online ? "&online=true" : ""}`);
       } catch (e) {
-        if (!quiet) return fail(e);       // the automatic search stays silent; the button still reports errors
+        // The automatic search stays silent; the button says what happened, without "Not saved" (nothing was being saved)
+        if (!quiet) return online ? toast("Open Food Facts is not answering right now. Your own foods still work: try again later, scan the barcode or create the food.") : fail(e);
         online = false; results = await api(`foods?user=${U()}&q=${encodeURIComponent(term)}`).catch(() => results);
       }
       const fl = $("#fl", body);

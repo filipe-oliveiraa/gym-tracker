@@ -329,8 +329,8 @@ def off(client, monkeypatch):
         calls.append(url)
         if "product/5601234567890" in url:
             return OFF_YOGURT
-        if "search.pl" in url:
-            return {"products": [OFF_YOGURT["product"],
+        if "search.openfoodfacts.org/search" in url:
+            return {"hits": [{**OFF_YOGURT["product"], "brands": ["xx:marca-x"]},
                                  {"code": "123456789", "product_name": "No nutrition", "nutriments": {}},
                                  {"code": "5609999999999", "product_name": "Leite meio gordo", "product_quantity_unit": "ml",
                                   "nutriments": {"energy_100g": 196.6, "proteins_100g": 3.2, "carbohydrates_100g": 4.8,
@@ -710,7 +710,7 @@ def test_online_search_budget_and_cache(client, off):
     for i in range(12):
         r = client.get("/api/foods", params={"q": f"term{i}", "online": True})
         assert r.status_code == 200                            # past the budget: local results, no error
-    assert len([u for u in off if "search.pl" in u]) == 8      # at most 8 searches a minute reach Open Food Facts
+    assert len([u for u in off if "/search?" in u]) == 8      # at most 8 searches a minute reach Open Food Facts
 
 
 
@@ -838,3 +838,12 @@ def test_module_dependencies_point_down():
                         assert (mod, t) in allowed_router_links, f"router {mod} imports router {t}"
                     else:
                         assert tl is not None and tl < level, f"{mod} (layer {level}) imports {t} (layer {tl})"
+
+
+
+def test_search_brand_tags_are_readable():
+    from app import nutrition
+    assert nutrition.clean_brand("xx:kirkland-signature") == "Kirkland Signature"
+    assert nutrition.clean_brand("xx:Vizzy") == "Vizzy" and nutrition.clean_brand("Continente") == "Continente"
+    hits = nutrition.search_products({"hits": [{"code": "1", "brands": ["xx:pingo-doce", "xx:other"]}, {"code": "2"}]})
+    assert hits[0]["brands"] == "Pingo Doce" and hits[1].get("brands") is None

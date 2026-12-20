@@ -24,8 +24,31 @@ OFF_FIELDS = ("code,product_name,product_name_pt,product_name_en,brands,nutrimen
 
 
 OFF_PRODUCT = os.environ.get("OFF_PRODUCT_URL", "https://world.openfoodfacts.org/api/v2/product/{code}.json?fields=" + OFF_FIELDS)
-OFF_SEARCH = os.environ.get("OFF_SEARCH_URL", "https://pt.openfoodfacts.org/cgi/search.pl?search_terms={q}&search_simple=1"
-                            "&json=1&page_size=20&fields=" + OFF_FIELDS)
+# Full-text search: Search-a-licious. The legacy /cgi/search.pl now answers 503 "Page accessible to users with an
+# Open Food Facts account" to anonymous clients (seen from the Pi in Dec 2026).
+OFF_SEARCH = os.environ.get("OFF_SEARCH_URL", "https://search.openfoodfacts.org/search?q={q}&langs=pt,en&page_size=24"
+                            "&fields=code,product_name,brands,nutriments,serving_quantity,serving_size,product_quantity_unit")
+
+
+def clean_brand(b):
+    """Search-a-licious returns taxonomy tags like 'xx:kirkland-signature'; make them readable."""
+    b = str(b or "").strip()
+    if ":" in b[:4]:
+        b = b.split(":", 1)[1]
+        if b == b.lower():
+            b = b.replace("-", " ").title()
+    return b
+
+
+def search_products(data):
+    """Products from a search answer: Search-a-licious (`hits`, brands as a list) or the legacy format."""
+    out = []
+    for p in data.get("hits") or data.get("products") or []:
+        brands = p.get("brands")
+        if isinstance(brands, list):
+            p = {**p, "brands": clean_brand(brands[0]) if brands else ""}
+        out.append(p)
+    return out
 
 
 def off_get_json(url):
@@ -318,6 +341,8 @@ def rank_foods(term, user, online_ids=()):
         elif f" {t}" in f" {name}":
             score += 30
         score += {"generic": 25, "custom": 15, "recipe": 20}.get(f["source"], 0)
+        if (f["barcode"] or "").startswith("560"):  # GS1 prefix of Portugal: what is on the shelf here
+            score += 8
         if fav_ids and f["id"] in fav_ids:
             score += 40
         score += min(uses.get(f["id"], 0) * 20, 80)  # habits win after a few uses
@@ -362,13 +387,13 @@ def search_foods(term: str = Query("", alias="q", max_length=80), user: str | No
             import urllib.parse
             try:
                 data = off_get_json(OFF_SEARCH.format(q=urllib.parse.quote(term.strip())))
-                for p in data.get("products", [])[:20]:
+                for p in search_products(data)[:24]:
                     f = off_to_food(p)
                     if f:
                         found.append(upsert_food(f)["id"])
                 _off_cache[key] = (time.time(), found)
             except Exception as e:  # noqa: BLE001  network errors must not break local search
-                raise HTTPException(502, f"Open Food Facts did not answer: {e}") from e
+                raise HTTPException(502, f"Open Food Facts search is not answering right now ({e})") from e
     if term.strip():
         rows = rank_foods(term, user, found)
     else:

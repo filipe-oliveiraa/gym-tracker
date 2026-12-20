@@ -52,3 +52,6 @@ The protocol asks for cardio twice a week. Apple Health is not reachable from a 
 
 ## One module per area, plain scripts in the frontend
 `main.py` and `app.js` had grown to about 1900 and 1700 lines. The backend is now one FastAPI router per area plus two shared modules (`core`, `training`), split mechanically by top-level definition, so the behaviour could not drift: the generated OpenAPI document was identical before and after, path order included. The frontend became four classic scripts sharing one global scope instead of ES modules: no imports to maintain, no build step, and the split is a straight cut of the old file (every line kept). ES modules would be cleaner but every helper would need explicit imports and exports, a much larger and riskier change for no user benefit.
+
+## Online food search uses Search-a-licious
+In December 2026 the legacy `/cgi/search.pl` started answering every anonymous request with 503 and a "Page accessible to users with an Open Food Facts account" page (checked from the Pi). Open Food Facts points full-text search to Search-a-licious (`search.openfoodfacts.org/search`), which answered in about 0.2 s. It has no country filter in its index, so products with the Portuguese barcode prefix 560 get a small bonus in our ranking instead. Barcode lookups still use the product API v2, which is unaffected.
