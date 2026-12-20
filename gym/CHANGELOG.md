@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0
+### Features
+- Live macro bars while adding food (now, plus this food, what is left), minus/plus and slider for the amount, goals in grams or % of calories
+
 ## 0.8.0
 ### Features
 - Food tracking with barcode scanning (Open Food Facts), search, hand-made foods, meals and daily kcal and macro goals
