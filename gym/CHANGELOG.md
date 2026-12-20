@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0
+### Features
+- Lan_access option to keep the app off the home network (HTTPS over Tailscale only)
+### Fixes
+- Barcode scanner reads tilted and curved packs (zxing-cpp WebAssembly, Full HD camera, aiming box, double read with check digit)
+
 ## 0.12.0
 ### Features
 - RIR per set (target and actual, routine plans like 2 2 0 0 0), drop sets to failure, exercise menu
