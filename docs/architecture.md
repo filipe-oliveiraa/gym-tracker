@@ -1,5 +1,11 @@
 # Architecture
 
+## Context and goals
+Filipe and Sofia train at a gym with Wi-Fi and wanted their own log instead of a commercial app: fast to use between sets, their data on their own hardware, and something Claude can read and extend. Constraints: the only always-on machine is the Raspberry Pi 5 running Home Assistant OS, the ISP uses CGNAT (nothing reachable from the internet; remote access is Tailscale), and the household must not have to maintain it.
+
+Goals, in order: logging speed on an iPhone, never losing data, zero maintenance (updates are one tap), simple enough to change safely.
+
+
 ```
 iPhone (home-screen web app)            Home Assistant OS on the Pi 5 (SD card today)
   Safari, Tailscale on    ──http:8099──▶  Add-on "Gym Tracker" (container from ghcr.io)
@@ -19,6 +25,7 @@ GitHub: filipe-oliveiraa/gym-tracker ── CI ──▶ ghcr.io/filipe-oliveira
 | `gym/app/db.py` | Schema, seed exercises, versioned migrations (`PRAGMA user_version`) |
 | `gym/app/backup.py` | Pre-backup checkpoint and snapshot |
 | `gym/app/static/` | The whole frontend: one HTML, one CSS, one JS file, icons, manifest |
+| `gym/app/static/vendor/swagger-ui/` | Swagger UI 5 (vendored from npm `swagger-ui-dist`, Apache-2.0) for `/api/docs` |
 | `tests/test_api.py` | API tests (pytest, TestClient, temp data dir) |
 | `docs/openapi.json`, `tools/gen_openapi.py` | Committed API contract and its generator (a test checks they match) |
 | `tests/e2e.py` | Headless phone browser runs a full workout, including going offline |
@@ -32,11 +39,12 @@ Users are plain names from the add-on options, stored as text on rows. Renaming 
 - Time: stored in UTC; the container gets `TZ` from the Supervisor (used only to name "Morning/Afternoon/Evening workout").
 - One uvicorn worker, one SQLite connection behind a lock. Plenty for two people.
 - Backups: `backup_pre` runs `python -m app.backup` (WAL checkpoint, then `gym-snapshot.db` via the SQLite backup API). `*.db-wal`, `*.db-shm`, `*.tmp` are excluded. If a restored `gym.db` is ever damaged, the same backup also holds `gym-snapshot.db`; copying it over `gym.db` needs access to the add-on's data folder (Advanced SSH with protection mode off, or a small restore option added to the app). Not built yet: see backlog.
+- Container: the Supervisor runs the image as an add-on container (`python:3.12-alpine`, one uvicorn process). Watchdog polls `/healthz` and restarts it; Docker's own healthcheck does the same check every 60 s. Only `/data` persists; replacing the image keeps it.
 - Network: no auth on port 8099 (tailnet and home LAN). Ingress is protected by HA login.
 - No service worker: it needs HTTPS and the app is served over plain HTTP on the tailnet. Offline tolerance comes from the outbox in `app.js` instead.
 
 ## API
-See `api.md`. Bulk writes snapshot the database first (`pre-import-*.db`, `pre-undo-*.db` in `/data`, last 10 kept).
+See `api.md`. `/api/openapi.json` adds a `servers` entry with the ingress prefix when called through HA ingress; `/api/docs` uses only relative URLs. Bulk writes snapshot the database first (`pre-import-*.db`, `pre-undo-*.db` in `/data`, last 10 kept).
 
 ## CI/CD
 `.github/workflows/ci.yaml`, on every push and PR:

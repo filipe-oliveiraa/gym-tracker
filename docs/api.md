@@ -1,44 +1,116 @@
 # API
 
-The app's own HTTP API, also usable by scripts and agents. The contract is `docs/openapi.json` (OpenAPI 3.1, generated from the code; a test fails if it is stale). The running app serves it at `/api/openapi.json`.
+The app's HTTP API. The browser app uses it, and so can scripts and Claude. The machine-readable contract is [`openapi.json`](openapi.json) (OpenAPI 3.1, generated from the code; a test fails if it is stale). The running app serves it at `/api/openapi.json`, and an interactive Swagger UI at **`/api/docs`** (`http://100.115.220.48:8099/api/docs`, also linked at the bottom of Home). Swagger UI is bundled in the image, so it works without internet; under HA ingress "Try it out" goes through the ingress path automatically.
 
-- Base URL: `http://<pi>:8099` (LAN or tailnet). No authentication (see `decisions.md`).
-- JSON everywhere; times ISO 8601, stored in UTC; weights in kg (0 = bodyweight).
-- API version (`info.version`) is separate from the add-on version: minor bump for additive changes, major for breaking ones.
-
-## Tags
-| Tag | Use |
+| | |
 |---|---|
-| Workouts, Exercises, Routines, Progress | What the app uses. Fine for scripts, but they follow the UI's needs. |
-| Data | Stable bulk endpoints for scripts and agents (below). |
-| System | `/api/config`, `/healthz`. |
+| Base URL | `http://<pi>:8099` on the LAN or tailnet; under HA ingress the same paths sit below the ingress prefix |
+| Auth | None. The network is the boundary (see [decisions.md](decisions.md)) |
+| Format | JSON in and out, except `/api/export.csv` |
+| Times | ISO 8601. Stored and returned in UTC. Input without a timezone is read as the Pi's local time (Europe/Lisbon) |
+| Units | kg. `weight: 0` means bodyweight |
+| Versioning | `info.version` in the schema (now 1.1.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
+| Rate limits, pagination | None, except `limit`/`offset` on `GET /api/workouts` |
 
-## Data endpoints
-| Endpoint | Does |
+## Errors
+| Status | When | Body |
+|---|---|---|
+| 400 | Unknown person (`user` not in the add-on option `users`) | `{"detail": "Unknown user 'X'"}` |
+| 404 | Workout, set, routine, exercise or import batch not found | `{"detail": "..."}` |
+| 409 | Adding an exercise that is already in the workout | `{"detail": "Exercise already in this workout"}` |
+| 422 | Validation failed (missing field, out of range, bad batch name, duplicate key in an import) | FastAPI format: `{"detail": [{"loc": [...], "msg": "...", "type": "..."}]}` or a string |
+
+## Endpoints
+
+### System
+| Method and path | Does |
 |---|---|
-| `GET /api/export.json?user=&since=` | Finished workouts (completed sets only, oldest first), routines, exercise catalogue |
-| `POST /api/import` | Creates finished workouts from a list. **Dry run unless `"dry_run": false`.** |
-| `GET /api/import/batches` | Imports done so far, with counts and date range |
-| `POST /api/import/undo` | Removes one batch. **Dry run unless `"dry_run": false`.** |
+| `GET /healthz` | `{"ok": true}` when the app and database answer. Used by the container healthcheck |
+| `GET /api/config` | `{"users": [...], "ingress_user": "Sofia" or null}`. Under ingress, the person matched from the HA login |
 
-### Import rules
-- Each workout needs `user`, a stable `key` from the source, `started_at` and at least one exercise with sets. `(user, key)` already present is skipped and reported, never overwritten: re-running an import is safe.
-- `started_at` without a timezone is read as the Pi's local time (Europe/Lisbon).
-- Exercise names match the catalogue case-insensitively; unknown ones are created (with `muscle`/`equipment` if given) and reported in `new_exercises`. Use catalogue names where possible (`GET /api/exercises`) so history lines up.
-- The same exercise listed twice in a workout is merged in order.
-- Before writing, the database is copied to `/data/pre-import-<batch>-<time>.db` (the 10 most recent copies are kept). The undo does the same as `pre-undo-...`.
-- Rows are marked `source = import` and `import_batch = <batch>`; History shows "Imported".
-- Undo deletes only `source = import` rows of that batch, plus exercises the batch created that nothing else uses.
+### Workouts (used by the app)
+| Method and path | Does |
+|---|---|
+| `GET /api/workouts?user=&limit=50&offset=0` | Finished workouts, newest first, with `sets`, `volume`, `exercise_names`, `source` |
+| `GET /api/workouts/active?user=` | The open workout with exercises and sets, or `null` |
+| `POST /api/workouts` `{"user", "routine_id"?}` | Starts a workout (from a routine: sets pre-created and pre-filled). Returns the open one if there already is one |
+| `GET /api/workouts/{id}` | One workout: exercises (each with `previous` = last session's sets) and sets |
+| `PATCH /api/workouts/{id}` `{"name"?, "notes"?, "finish"?}` | Rename, notes, or finish (drops unticked sets; an empty workout is deleted and returns `{"deleted": true}`) |
+| `DELETE /api/workouts/{id}` | Deletes the workout and its sets |
+| `POST /api/workouts/{id}/exercises` `{"exercise_id"}` | Adds an exercise with as many sets as last time, pre-filled |
+| `DELETE /api/workouts/{id}/exercises/{exercise_id}` | Removes the exercise and its sets from the workout |
+| `POST /api/sets` `{"workout_id", "exercise_id"}` | Adds a set copied from the previous one |
+| `PATCH /api/sets/{id}` `{"weight"?, "reps"?, "done"?}` | Updates a set. Idempotent (the app re-sends it after a dropped connection). Returns `{"set", "prs"}` where `prs` lists records beaten: `weight`, `e1rm`, `reps` |
+| `DELETE /api/sets/{id}` | Deletes a set |
 
-### Example
-```json
-POST /api/import
-{"batch": "notes-2025", "dry_run": true, "workouts": [
-  {"user": "Filipe", "key": "notes-2025-03-02", "started_at": "2025-03-02T19:00:00", "duration_min": 70,
-   "name": "Push", "notes": "imported from Apple Notes",
-   "exercises": [{"name": "Bench Press", "sets": [{"weight": 70, "reps": 8}, {"weight": 70, "reps": 7}]}]}]}
+### Exercises
+| Method and path | Does |
+|---|---|
+| `GET /api/exercises?user=` | Catalogue (shared), with `last_used` for that person |
+| `POST /api/exercises` `{"name", "muscle"?, "equipment"?}` | Creates one, or returns the existing one with the same name (case-insensitive) |
+| `GET /api/exercises/{id}/stats?user=` | Sessions (top weight, best e1RM, volume, best and total reps) and records |
+
+### Routines
+| Method and path | Does |
+|---|---|
+| `GET /api/routines?user=` | That person's routines with items |
+| `POST /api/routines` `{"user", "name", "items": [{"exercise_id", "sets", "reps", "rest_s"}]}` | Creates |
+| `PUT /api/routines/{id}` | Replaces name and items |
+| `DELETE /api/routines/{id}` | Deletes (past workouts stay) |
+
+### Progress
+| Method and path | Does |
+|---|---|
+| `GET /api/summary?user=` | Workouts in the last 7 days, total, last 12 weeks, records of the last 30 days |
+| `GET /api/export.csv?user=` | Every completed set as CSV |
+
+### Data (stable, for scripts and agents)
+| Method and path | Does |
+|---|---|
+| `GET /api/export.json?user=&since=` | Finished workouts (completed sets only, oldest first), routines and the catalogue. Both filters optional |
+| `POST /api/import` | Creates finished workouts in bulk. **Dry run unless `"dry_run": false`** |
+| `GET /api/import/batches` | Imports done so far, with counts, people and date range |
+| `POST /api/import/undo` `{"batch", "dry_run"?}` | Removes one batch. **Dry run unless `"dry_run": false`** |
+
+## Importing
+Rules:
+- Each workout needs `user`, a stable `key` from the source, `started_at` and at least one exercise with sets (`reps` at least 1). Optional: `duration_min` (default 60), `name`, `notes`, and per exercise `muscle`/`equipment` used only when it has to be created.
+- `(user, key)` already in the database is skipped and listed in `skipped_existing_keys`, never overwritten. Re-running an import is safe.
+- Exercise names match the catalogue case-insensitively. Unknown ones are created and listed in `new_exercises`; use catalogue names (`GET /api/exercises`) where possible so history lines up.
+- The same exercise twice in one workout is merged in order.
+- Writing (not dry run) first copies the database to `/data/pre-import-<batch>-<time>.db`; the 10 most recent copies are kept. Undo does the same as `pre-undo-...`.
+- Imported rows carry `source: "import"` and `import_batch`; the app shows "Imported".
+- Undo deletes only imported rows of that batch, plus exercises that batch created and nothing else uses.
+
+Dry run:
+```bash
+curl -s -X POST http://100.115.220.48:8099/api/import -H 'Content-Type: application/json' -d '{
+  "batch": "notes-2025",
+  "workouts": [
+    {"user": "Filipe", "key": "notes-2025-03-02", "started_at": "2025-03-02T19:00:00", "duration_min": 70,
+     "name": "Push", "notes": "From Apple Notes",
+     "exercises": [
+       {"name": "Bench Press", "sets": [{"weight": 70, "reps": 8}, {"weight": 70, "reps": 7}]},
+       {"name": "Dips", "sets": [{"weight": 0, "reps": 12}]}]}]}'
 ```
-Response: `{"dry_run": true, "batch": "notes-2025", "workouts_created": 1, "sets_created": 2, "skipped_existing_keys": [], "new_exercises": [], "snapshot": null}`
+```json
+{"dry_run": true, "batch": "notes-2025", "workouts_created": 1, "sets_created": 3,
+ "skipped_existing_keys": [], "new_exercises": [], "snapshot": null}
+```
+Write: the same body with `"dry_run": false` returns `"snapshot": "pre-import-notes-2025-20261220T143123Z.db"`.
 
-## Agent procedure (Claude in a cloud session)
-The cloud session cannot reach the Pi directly. Use an HA ops task in the `ha-config` repo: `from ha import gym` then `gym("GET", "/api/export.json?user=Filipe")` or `gym("POST", "/api/import", payload)`. It runs over the CI's SSH access and sends the body on stdin (no argv limits). Always dry-run first, show Filipe the summary, then write with the same payload and `"dry_run": false`. Record the batch name in the PR.
+Undo:
+```bash
+curl -s -X POST http://100.115.220.48:8099/api/import/undo -H 'Content-Type: application/json' \
+  -d '{"batch": "notes-2025", "dry_run": false}'
+```
+
+## From Claude (cloud session)
+The cloud session cannot reach the Pi directly. It uses an HA ops task in the `ha-config` repo with the `gym()` helper (SSH from CI to the Pi, then curl to port 8099; the body travels on stdin):
+```python
+from ha import gym
+summary = gym("POST", "/api/import", payload)          # dry run, show Filipe
+gym("POST", "/api/import", {**payload, "dry_run": False})  # only after he agrees
+data = gym("GET", "/api/export.json?user=Filipe&since=2026-01-01")
+```
+Always dry-run first, show Filipe the summary, then write. Put the batch name in the ops PR.

@@ -42,4 +42,5 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 - Supervisor caches images by version: a changed image under the same version does nothing on the Pi. Releases always bump.
 - Force a release without feat/fix commits: Actions > CI > Run workflow > bump. The release job's push to `main` fails if someone pushed meanwhile; the next run releases both.
 - `docs/openapi.json` depends on the exact FastAPI/Pydantic versions: they are pinned in `gym/requirements.txt`; generate it with those installed (a venv), or the drift test fails in CI.
+- Swagger UI is vendored (`gym/app/static/vendor/swagger-ui/`, version in `VERSION`). It must be v5+ for OpenAPI 3.1; the PyPI `swagger-ui-bundle` package is too old. Bump the `?v=` in `main.py` when updating it.
 - Ruff is pinned with an explicit rule set in `pyproject.toml`; newer ruff defaults differ between machines.

@@ -33,3 +33,6 @@ What the app does today, from the user's side. Keep this in sync with every rele
 ## Data
 - "Download my data (CSV)" on Home: every completed set of the current person.
 - Bulk export and import through the API (`docs/api.md`), used to bring in old history and for analysis by Claude. Imported workouts are marked "Imported" in History and on the workout page, and every import can be undone as a batch.
+
+## API docs
+- "API docs" link at the bottom of Home opens Swagger UI (`/api/docs`): every endpoint, its fields and examples, and "Try it out". Served from the Pi, no internet needed.
