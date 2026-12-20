@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.1
+### Fixes
+- Food search forgives typos and split or joined words
+
 ## 0.16.0
 ### Features
 - Train tab with day navigation; Home becomes a summary with the next routine
