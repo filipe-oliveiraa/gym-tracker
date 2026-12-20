@@ -7,6 +7,7 @@ import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.gzip import GZipMiddleware
@@ -18,7 +19,7 @@ from pydantic import BaseModel, Field
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "1.1.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "1.2.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 TAGS = [
     {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
     {"name": "Exercises", "description": "Shared exercise catalogue and per-person statistics."},
@@ -93,6 +94,25 @@ def e1rm(weight, reps):
     return round(weight * (1 + reps / 30), 1)
 
 
+def eff_reps(st):
+    """Reps that count for records: a unilateral set is as good as its weaker side."""
+    rr = st.get("reps_r")
+    return min(st["reps"], rr) if rr is not None else st["reps"]
+
+
+def set_volume(st, exercise):
+    """kg moved: 'each' loads count twice; unilateral sets add both sides."""
+    w = st["weight"]
+    if exercise.get("unilateral"):
+        return w * (st["reps"] + (st.get("reps_r") if st.get("reps_r") is not None else st["reps"]))
+    return w * st["reps"] * (2 if exercise.get("weight_mode") == "each" else 1)
+
+
+# Same rule in SQL (needs the sets table as s and exercises as e)
+VOLUME_SQL = """s.weight * (CASE WHEN e.unilateral = 1 THEN s.reps + COALESCE(s.reps_r, s.reps)
+                               WHEN e.weight_mode = 'each' THEN 2 * s.reps ELSE s.reps END)"""
+
+
 def users():
     raw = os.environ.get("GYM_USERS")
     if raw:
@@ -154,11 +174,24 @@ def config(request: Request):
 
 # ---------- exercises ----------
 
+WeightMode = Literal["total", "each"]
+
+
 class ExerciseIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     muscle: str = "Other"
     equipment: str = "Other"
+    weight_mode: WeightMode = Field("total", description="'total' (bar + plates, machine) or 'each' (per dumbbell/side)")
+    unilateral: bool = Field(False, description="One side at a time: sets record left and right reps")
     user: str | None = None
+
+
+class ExercisePatch(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=80)
+    muscle: str | None = None
+    equipment: str | None = None
+    weight_mode: WeightMode | None = None
+    unilateral: bool | None = None
 
 
 @app.get("/api/exercises", tags=["Exercises"])
@@ -175,13 +208,32 @@ def create_exercise(body: ExerciseIn):
     found = q1("SELECT * FROM exercises WHERE name = ? COLLATE NOCASE", (name,))
     if found:
         return found
-    eid = ex("INSERT INTO exercises(name, muscle, equipment, created_by) VALUES (?,?,?,?)",
-             (name, body.muscle, body.equipment, body.user))
+    eid = ex("INSERT INTO exercises(name, muscle, equipment, weight_mode, unilateral, created_by) VALUES (?,?,?,?,?,?)",
+             (name, body.muscle, body.equipment, body.weight_mode, int(body.unilateral), body.user))
     return q1("SELECT * FROM exercises WHERE id = ?", (eid,))
 
 
+@app.patch("/api/exercises/{exercise_id}", tags=["Exercises"], summary="Edit an exercise")
+def patch_exercise(exercise_id: int, body: ExercisePatch):
+    """Changes name, muscle, equipment or how weight and sides are logged. Applies to past sets too
+    (volume is computed from these settings)."""
+    if not q1("SELECT id FROM exercises WHERE id = ?", (exercise_id,)):
+        raise HTTPException(404)
+    fields = body.model_dump(exclude_none=True)
+    if "name" in fields:
+        fields["name"] = fields["name"].strip()
+        clash = q1("SELECT id FROM exercises WHERE name = ? COLLATE NOCASE AND id != ?", (fields["name"], exercise_id))
+        if clash:
+            raise HTTPException(409, "Another exercise already has that name")
+    if "unilateral" in fields:
+        fields["unilateral"] = int(fields["unilateral"])
+    for k, v in fields.items():
+        ex(f"UPDATE exercises SET {k} = ? WHERE id = ?", (v, exercise_id))
+    return q1("SELECT * FROM exercises WHERE id = ?", (exercise_id,))
+
+
 def done_sets(user, exercise_id, exclude_workout=None):
-    return q("""SELECT s.weight, s.reps, s.workout_id, w.started_at FROM sets s JOIN workouts w ON w.id = s.workout_id
+    return q("""SELECT s.weight, s.reps, s.reps_r, s.workout_id, w.started_at FROM sets s JOIN workouts w ON w.id = s.workout_id
                 WHERE w.user = ? AND s.exercise_id = ? AND s.done = 1 AND w.id IS NOT ?
                 ORDER BY w.started_at, s.position""", (user, exercise_id, exclude_workout))
 
@@ -197,20 +249,24 @@ def exercise_stats(exercise_id: int, user: str):
         ses = sessions.setdefault(s["workout_id"], {"workout_id": s["workout_id"], "date": s["started_at"],
                                                      "sets": [], "top_weight": 0, "best_e1rm": 0, "volume": 0,
                                                      "best_reps": 0, "total_reps": 0})
-        ses["sets"].append({"weight": s["weight"], "reps": s["reps"]})
+        r = eff_reps(s)
+        ses["sets"].append({"weight": s["weight"], "reps": s["reps"], "reps_r": s["reps_r"]})
         ses["top_weight"] = max(ses["top_weight"], s["weight"])
-        ses["best_e1rm"] = max(ses["best_e1rm"], e1rm(s["weight"], s["reps"]))
-        ses["volume"] += s["weight"] * s["reps"]
-        ses["best_reps"] = max(ses["best_reps"], s["reps"])
-        ses["total_reps"] += s["reps"]
+        ses["best_e1rm"] = max(ses["best_e1rm"], e1rm(s["weight"], r))
+        ses["volume"] += set_volume(s, exercise)
+        ses["best_reps"] = max(ses["best_reps"], r)
+        ses["total_reps"] += s["reps"] + (s["reps_r"] or 0)
+        if s["reps_r"] is not None:
+            ses["reps_left"] = ses.get("reps_left", 0) + s["reps"]
+            ses["reps_right"] = ses.get("reps_right", 0) + s["reps_r"]
         if s["weight"] <= 0:
-            if not prs["reps"] or s["reps"] > prs["reps"]["value"]:
-                prs["reps"] = {"value": s["reps"], "date": s["started_at"]}
+            if not prs["reps"] or r > prs["reps"]["value"]:
+                prs["reps"] = {"value": r, "date": s["started_at"]}
             continue
         if not prs["weight"] or s["weight"] > prs["weight"]["value"]:
-            prs["weight"] = {"value": s["weight"], "reps": s["reps"], "date": s["started_at"]}
-        if not prs["e1rm"] or e1rm(s["weight"], s["reps"]) > prs["e1rm"]["value"]:
-            prs["e1rm"] = {"value": e1rm(s["weight"], s["reps"]), "weight": s["weight"], "reps": s["reps"],
+            prs["weight"] = {"value": s["weight"], "reps": r, "date": s["started_at"]}
+        if not prs["e1rm"] or e1rm(s["weight"], r) > prs["e1rm"]["value"]:
+            prs["e1rm"] = {"value": e1rm(s["weight"], r), "weight": s["weight"], "reps": r,
                            "date": s["started_at"]}
     for ses in sessions.values():
         if not prs["volume"] or ses["volume"] > prs["volume"]["value"]:
@@ -302,7 +358,8 @@ class SetIn(BaseModel):
 
 class SetPatch(BaseModel):
     weight: float | None = Field(None, ge=0, le=1000)
-    reps: int | None = Field(None, ge=0, le=1000)
+    reps: int | None = Field(None, ge=0, le=1000, description="Reps; on unilateral exercises the left side")
+    reps_r: int | None = Field(None, ge=0, le=1000, description="Right side reps (unilateral exercises only)")
     done: bool | None = None
 
 
@@ -310,11 +367,11 @@ def last_session(user, exercise_id, workout_id):
     """Sets of the most recent other workout with this exercise, used to prefill and show 'previous'."""
     last = q1("""SELECT w.id FROM workouts w JOIN sets s ON s.workout_id = w.id
                  WHERE w.user = ? AND s.exercise_id = ? AND s.done = 1 AND w.id != ?
-                 ORDER BY w.started_at DESC LIMIT 1""", (user, exercise_id, workout_id))
+                 ORDER BY w.started_at DESC, w.id DESC LIMIT 1""", (user, exercise_id, workout_id))
     if not last:
         return []
-    return q("SELECT weight, reps FROM sets WHERE workout_id = ? AND exercise_id = ? AND done = 1 ORDER BY position",
-             (last["id"], exercise_id))
+    return q("""SELECT weight, reps, reps_r FROM sets WHERE workout_id = ? AND exercise_id = ? AND done = 1
+                ORDER BY position""", (last["id"], exercise_id))
 
 
 def add_exercise_to(workout, exercise_id, n_sets=1, reps=None, rest_s=120):
@@ -324,10 +381,13 @@ def add_exercise_to(workout, exercise_id, n_sets=1, reps=None, rest_s=120):
        (wid, exercise_id, pos, rest_s))
     prev = last_session(workout["user"], exercise_id, wid)
     start = q1("SELECT COUNT(*) AS c FROM sets WHERE workout_id = ? AND exercise_id = ?", (wid, exercise_id))["c"]
+    uni = q1("SELECT unilateral FROM exercises WHERE id = ?", (exercise_id,))["unilateral"]
     for i in range(n_sets):
-        p = prev[min(i, len(prev) - 1)] if prev else {"weight": 0, "reps": reps or 0}
-        ex("INSERT INTO sets(workout_id, exercise_id, position, weight, reps) VALUES (?,?,?,?,?)",
-           (wid, exercise_id, start + i, p["weight"], reps if reps and not prev else p["reps"]))
+        p = prev[min(i, len(prev) - 1)] if prev else {"weight": 0, "reps": reps or 0, "reps_r": None}
+        left = reps if reps and not prev else p["reps"]
+        right = (p["reps_r"] if p["reps_r"] is not None else left) if uni else None
+        ex("INSERT INTO sets(workout_id, exercise_id, position, weight, reps, reps_r) VALUES (?,?,?,?,?,?)",
+           (wid, exercise_id, start + i, p["weight"], left, right))
 
 
 def workout_full(wid):
@@ -335,9 +395,10 @@ def workout_full(wid):
     if not w:
         raise HTTPException(404)
     w["exercises"] = []
-    for we in q("""SELECT we.exercise_id, we.rest_s, e.name, e.muscle, e.equipment FROM workout_exercises we
+    for we in q("""SELECT we.exercise_id, we.rest_s, e.name, e.muscle, e.equipment, e.weight_mode, e.unilateral
+                   FROM workout_exercises we
                    JOIN exercises e ON e.id = we.exercise_id WHERE workout_id = ? ORDER BY we.position""", (wid,)):
-        we["sets"] = q("""SELECT id, position, weight, reps, done FROM sets WHERE workout_id = ? AND exercise_id = ?
+        we["sets"] = q("""SELECT id, position, weight, reps, reps_r, done FROM sets WHERE workout_id = ? AND exercise_id = ?
                           ORDER BY position""", (wid, we["exercise_id"]))
         we["previous"] = last_session(w["user"], we["exercise_id"], wid)
         w["exercises"].append(we)
@@ -345,8 +406,8 @@ def workout_full(wid):
 
 
 def summary(w):
-    s = q1("""SELECT COUNT(*) AS sets, COALESCE(SUM(weight * reps), 0) AS volume,
-                     COUNT(DISTINCT exercise_id) AS exercises FROM sets WHERE workout_id = ? AND done = 1""", (w["id"],))
+    s = q1(f"""SELECT COUNT(*) AS sets, COALESCE(SUM({VOLUME_SQL}), 0) AS volume, COUNT(DISTINCT s.exercise_id) AS exercises
+               FROM sets s JOIN exercises e ON e.id = s.exercise_id WHERE s.workout_id = ? AND s.done = 1""", (w["id"],))
     names = q("""SELECT e.name FROM workout_exercises we JOIN exercises e ON e.id = we.exercise_id
                  WHERE workout_id = ? ORDER BY position""", (w["id"],))
     return {**w, **s, "exercise_names": [n["name"] for n in names]}
@@ -444,9 +505,10 @@ def add_set(body: SetIn):
     we = next((e for e in w["exercises"] if e["exercise_id"] == body.exercise_id), None)
     if not we:
         raise HTTPException(404, "Exercise not in workout")
-    last = we["sets"][-1] if we["sets"] else {"weight": 0, "reps": 0, "position": -1}
-    ex("INSERT INTO sets(workout_id, exercise_id, position, weight, reps) VALUES (?,?,?,?,?)",
-       (body.workout_id, body.exercise_id, last["position"] + 1, last["weight"], last["reps"]))
+    last = we["sets"][-1] if we["sets"] else {"weight": 0, "reps": 0, "reps_r": None, "position": -1}
+    right = (last["reps_r"] if last["reps_r"] is not None else last["reps"]) if we["unilateral"] else None
+    ex("INSERT INTO sets(workout_id, exercise_id, position, weight, reps, reps_r) VALUES (?,?,?,?,?,?)",
+       (body.workout_id, body.exercise_id, last["position"] + 1, last["weight"], last["reps"], right))
     return workout_full(body.workout_id)
 
 
@@ -460,6 +522,8 @@ def patch_set(sid: int, body: SetPatch):
             ex("UPDATE sets SET weight = ? WHERE id = ?", (body.weight, sid))
         if body.reps is not None:
             ex("UPDATE sets SET reps = ? WHERE id = ?", (body.reps, sid))
+        if body.reps_r is not None:
+            ex("UPDATE sets SET reps_r = ? WHERE id = ?", (body.reps_r, sid))
         if body.done is not None:
             ex("UPDATE sets SET done = ?, done_at = ? WHERE id = ?", (int(body.done), now() if body.done else None, sid))
     s = q1("SELECT * FROM sets WHERE id = ?", (sid,))
@@ -467,14 +531,14 @@ def patch_set(sid: int, body: SetPatch):
     if s["done"]:
         history = done_sets(q1("SELECT user FROM workouts WHERE id = ?", (s["workout_id"],))["user"],
                             s["exercise_id"], exclude_workout=s["workout_id"])
-        prs = records_for(s["weight"], s["reps"], history)
+        prs = records_for(s["weight"], eff_reps(s), history)
     return {"set": s, "prs": prs}
 
 
 def records_for(weight, reps, history):
     """Which records a completed set beats. The first time an exercise is logged sets no record."""
     if weight <= 0:  # bodyweight: most reps without added weight
-        prev = [h["reps"] for h in history if h["weight"] <= 0]
+        prev = [eff_reps(h) for h in history if h["weight"] <= 0]
         return ["reps"] if prev and reps > max(prev) else []
     loaded = [h for h in history if h["weight"] > 0]
     if not loaded:
@@ -482,7 +546,7 @@ def records_for(weight, reps, history):
     out = []
     if weight > max(h["weight"] for h in loaded):
         out.append("weight")
-    if e1rm(weight, reps) > max(e1rm(h["weight"], h["reps"]) for h in loaded):
+    if e1rm(weight, reps) > max(e1rm(h["weight"], eff_reps(h)) for h in loaded):
         out.append("e1rm")
     return out
 
@@ -520,13 +584,13 @@ def get_summary(user: str):
                   JOIN exercises x ON x.id = s.exercise_id WHERE w.user = ? AND s.done = 1 AND w.started_at >= ?""",
                (user, cutoff)):
         hist = done_sets(user, e["exercise_id"])
-        for kind, value in (("e1rm", lambda h: e1rm(h["weight"], h["reps"])), ("reps", lambda h: h["reps"])):
+        for kind, value in (("e1rm", lambda h: e1rm(h["weight"], eff_reps(h))), ("reps", eff_reps)):
             rows = [h for h in hist if (h["weight"] > 0) == (kind == "e1rm")]
             best, best_set = 0, None
             for h in rows:
                 v = value(h)
                 if v > best:
-                    best_set = {**h, "kind": kind, "value": v, "e1rm": e1rm(h["weight"], h["reps"])} if best else None
+                    best_set = {**h, "kind": kind, "value": v, "e1rm": e1rm(h["weight"], eff_reps(h))} if best else None
                     best = v
             if best_set and best_set["started_at"] >= cutoff:
                 recent.append({"exercise_id": e["exercise_id"], "name": e["name"], **best_set})
@@ -537,11 +601,11 @@ def get_summary(user: str):
 @app.get("/api/export.csv", tags=["Progress"])
 def export_csv(user: str):
     rows = q("""SELECT w.started_at, w.name AS workout, e.name AS exercise, s.position + 1 AS set_number,
-                       s.weight, s.reps FROM sets s JOIN workouts w ON w.id = s.workout_id
+                       s.weight, s.reps, s.reps_r AS reps_right FROM sets s JOIN workouts w ON w.id = s.workout_id
                 JOIN exercises e ON e.id = s.exercise_id WHERE w.user = ? AND s.done = 1
                 ORDER BY w.started_at, s.exercise_id, s.position""", (user,))
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=["started_at", "workout", "exercise", "set_number", "weight", "reps"])
+    writer = csv.DictWriter(buf, fieldnames=["started_at", "workout", "exercise", "set_number", "weight", "reps", "reps_right"])
     writer.writeheader()
     writer.writerows(rows)
     return Response(buf.getvalue(), media_type="text/csv",
@@ -557,8 +621,9 @@ def healthz():
 # ---------- bulk data (scripts and agents) ----------
 
 class ExportSet(BaseModel):
-    weight: float = Field(ge=0, le=1000, description="kg; 0 means bodyweight")
-    reps: int = Field(ge=1, le=1000)
+    weight: float = Field(ge=0, le=1000, description="kg, as the exercise's weight_mode says; 0 means bodyweight")
+    reps: int = Field(ge=1, le=1000, description="Reps; on unilateral exercises the left side")
+    reps_r: int | None = Field(None, ge=1, le=1000, description="Right side reps, unilateral exercises only")
 
 
 class ExportExercise(BaseModel):
@@ -584,6 +649,8 @@ class ExportExerciseInfo(BaseModel):
     name: str
     muscle: str
     equipment: str
+    weight_mode: str
+    unilateral: bool
 
 
 class ExportRoutineItem(BaseModel):
@@ -622,15 +689,16 @@ def export_json(user: str | None = None, since: datetime | None = None):
         exs = []
         for we in q("""SELECT we.exercise_id, e.name FROM workout_exercises we JOIN exercises e ON e.id = we.exercise_id
                        WHERE workout_id = ? ORDER BY we.position""", (w["id"],)):
-            sets = q("SELECT weight, reps FROM sets WHERE workout_id = ? AND exercise_id = ? AND done = 1 ORDER BY position",
-                     (w["id"], we["exercise_id"]))
+            sets = q("""SELECT weight, reps, reps_r FROM sets WHERE workout_id = ? AND exercise_id = ? AND done = 1
+                        ORDER BY position""", (w["id"], we["exercise_id"]))
             if sets:
                 exs.append({"name": we["name"], "sets": sets})
         workouts.append({**w, "exercises": exs})
     routines = [{"user": r["user"], "name": r["name"], "items": r["items"]}
                 for u in who for r in list_routines(u)]
     return {"api_version": API_VERSION, "exported_at": now(), "users": who,
-            "exercises": q("SELECT id, name, muscle, equipment FROM exercises ORDER BY name COLLATE NOCASE"),
+            "exercises": q("""SELECT id, name, muscle, equipment, weight_mode, unilateral FROM exercises
+                              ORDER BY name COLLATE NOCASE"""),
             "routines": routines, "workouts": workouts}
 
 
@@ -638,6 +706,8 @@ class ImportExercise(BaseModel):
     name: str = Field(min_length=1, max_length=80, description="Matched case-insensitively to the catalogue")
     muscle: str = Field("Other", description="Used only if the exercise has to be created")
     equipment: str = Field("Other", description="Used only if the exercise has to be created")
+    weight_mode: WeightMode = Field("total", description="Used only if the exercise has to be created")
+    unilateral: bool = Field(False, description="Used only if the exercise has to be created")
     sets: list[ExportSet] = Field(min_length=1)
 
 
@@ -743,8 +813,9 @@ def import_workouts(body: ImportRequest):
         c.execute("BEGIN")
         try:
             for e in new_names.values():
-                c.execute("INSERT INTO exercises(name, muscle, equipment, created_by) VALUES (?,?,?,?)",
-                          (e.name.strip(), e.muscle, e.equipment, f"import:{body.batch}"))
+                c.execute("""INSERT INTO exercises(name, muscle, equipment, weight_mode, unilateral, created_by)
+                             VALUES (?,?,?,?,?,?)""", (e.name.strip(), e.muscle, e.equipment, e.weight_mode,
+                                                       int(e.unilateral), f"import:{body.batch}"))
             ids = {r["name"].lower(): r["id"] for r in c.execute("SELECT id, name FROM exercises")}
             for w in todo:
                 start = as_utc(w.started_at)
@@ -758,8 +829,8 @@ def import_workouts(body: ImportRequest):
                 for pos, (eid, sets) in enumerate(merged.items()):
                     c.execute("INSERT INTO workout_exercises(workout_id, exercise_id, position) VALUES (?,?,?)", (wid, eid, pos))
                     for i, st in enumerate(sets):
-                        c.execute("""INSERT INTO sets(workout_id, exercise_id, position, weight, reps, done, done_at)
-                                     VALUES (?,?,?,?,?,1,?)""", (wid, eid, i, st.weight, st.reps, end))
+                        c.execute("""INSERT INTO sets(workout_id, exercise_id, position, weight, reps, reps_r, done, done_at)
+                                     VALUES (?,?,?,?,?,?,1,?)""", (wid, eid, i, st.weight, st.reps, st.reps_r, end))
             c.execute("COMMIT")
         except Exception:
             c.execute("ROLLBACK")

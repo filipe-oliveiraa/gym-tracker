@@ -154,7 +154,7 @@ def test_import_write_idempotent_and_visible(client, tmp_path):
     # a set logged in the app afterwards pre-fills from the imported history and can beat it
     w = client.post("/api/workouts", json={"user": "Filipe"}).json()
     w = client.post(f"/api/workouts/{w['id']}/exercises", json={"exercise_id": bench}).json()
-    assert w["exercises"][0]["previous"][0] == {"weight": 70, "reps": 8}
+    assert w["exercises"][0]["previous"][0] == {"weight": 70, "reps": 8, "reps_r": None}
 
 
 def test_import_validation(client):
@@ -200,7 +200,8 @@ def test_export_json(client):
     f = client.get("/api/export.json", params={"user": "Filipe", "since": "2026-03-04T00:00:00Z"}).json()
     assert {w["source"] for w in f["workouts"]} == {"import", "app"} and len(f["workouts"]) == 2
     app_w = next(w for w in f["workouts"] if w["source"] == "app")
-    assert app_w["exercises"] == [{"name": "Bench Press", "sets": [{"weight": 80, "reps": 5}, {"weight": 80, "reps": 4}]}]
+    assert app_w["exercises"] == [{"name": "Bench Press", "sets": [{"weight": 80, "reps": 5, "reps_r": None},
+                                                                     {"weight": 80, "reps": 4, "reps_r": None}]}]
     assert client.get("/api/export.json", params={"user": "Mallory"}).status_code == 400
 
 
@@ -239,3 +240,65 @@ def test_swagger_ui_is_local_and_ingress_aware(client):
     assert "servers" not in client.get("/api/openapi.json").json()
     ing = client.get("/api/openapi.json", headers={"X-Ingress-Path": "/api/hassio_ingress/abc"}).json()
     assert ing["servers"] == [{"url": "/api/hassio_ingress/abc"}]
+
+
+
+# ---------- load semantics: per dumbbell / per side, unilateral ----------
+
+def test_seed_load_semantics(client):
+    ex = {e["name"]: e for e in client.get("/api/exercises").json()}
+    assert ex["Dumbbell Curl"]["weight_mode"] == "each" and ex["Dumbbell Curl"]["unilateral"] == 0
+    assert ex["Bench Press"]["weight_mode"] == "total"
+    assert ex["Bulgarian Split Squat"]["unilateral"] == 1 and ex["Bulgarian Split Squat"]["weight_mode"] == "each"
+    assert ex["Single-Leg Press"]["unilateral"] == 1 and ex["Single-Leg Press"]["weight_mode"] == "total"
+
+
+def test_unilateral_sets_left_right_records_and_volume(client):
+    bss = ex_id(client, "Bulgarian Split Squat")
+    w = client.post("/api/workouts", json={"user": "Filipe"}).json()
+    w = client.post(f"/api/workouts/{w['id']}/exercises", json={"exercise_id": bss}).json()
+    e = w["exercises"][0]
+    assert e["unilateral"] == 1 and e["weight_mode"] == "each" and e["sets"][0]["reps_r"] == 0
+    sid = e["sets"][0]["id"]
+    client.patch(f"/api/sets/{sid}", json={"weight": 20, "reps": 10, "reps_r": 8, "done": True})
+    client.patch(f"/api/workouts/{w['id']}", json={"finish": True})
+    hist = client.get("/api/workouts", params={"user": "Filipe"}).json()
+    assert hist[0]["volume"] == 20 * (10 + 8)
+    # next time both sides are pre-filled; the weaker side decides records
+    _, r = log(client, "Filipe", bss, [(20, 9)])  # log() only sends reps, right side keeps the pre-fill (8)
+    assert r["prs"] == []
+    w = client.post("/api/workouts", json={"user": "Filipe"}).json()
+    w = client.post(f"/api/workouts/{w['id']}/exercises", json={"exercise_id": bss}).json()
+    s = w["exercises"][0]["sets"][0]
+    assert (s["reps"], s["reps_r"]) == (9, 8)
+    r = client.patch(f"/api/sets/{s['id']}", json={"weight": 20, "reps": 10, "reps_r": 10, "done": True}).json()
+    assert r["prs"] == ["e1rm"]
+    st = client.get(f"/api/exercises/{bss}/stats", params={"user": "Filipe"}).json()
+    assert st["sessions"][0]["reps_left"] == 10 and st["sessions"][0]["reps_right"] == 8
+    assert "reps_right" in client.get("/api/export.csv", params={"user": "Filipe"}).text.splitlines()[0]
+
+
+def test_each_mode_counts_twice_in_volume(client):
+    curl = ex_id(client, "Dumbbell Curl")
+    log(client, "Sofia", curl, [(10, 12)])
+    assert client.get("/api/workouts", params={"user": "Sofia"}).json()[0]["volume"] == 240
+
+
+def test_patch_exercise(client):
+    leg = ex_id(client, "Leg Press")
+    r = client.patch(f"/api/exercises/{leg}", json={"unilateral": True}).json()
+    assert r["unilateral"] == 1 and r["weight_mode"] == "total"
+    assert client.patch(f"/api/exercises/{leg}", json={"weight_mode": "both"}).status_code == 422
+    assert client.patch(f"/api/exercises/{leg}", json={"name": "squat"}).status_code == 409
+    assert client.patch("/api/exercises/99999", json={"unilateral": True}).status_code == 404
+
+
+def test_import_unilateral(client):
+    body = {"batch": "uni", "dry_run": False, "workouts": [{"user": "Filipe", "key": "u1", "started_at": "2026-01-02T18:00:00",
+             "exercises": [{"name": "Cossack Squat", "weight_mode": "each", "unilateral": True,
+                            "sets": [{"weight": 8, "reps": 6, "reps_r": 5}]}]}]}
+    assert client.post("/api/import", json=body).json()["new_exercises"] == ["Cossack Squat"]
+    exp = client.get("/api/export.json", params={"user": "Filipe"}).json()
+    info = next(e for e in exp["exercises"] if e["name"] == "Cossack Squat")
+    assert info["unilateral"] is True and info["weight_mode"] == "each"
+    assert exp["workouts"][0]["exercises"][0]["sets"] == [{"weight": 8, "reps": 6, "reps_r": 5}]

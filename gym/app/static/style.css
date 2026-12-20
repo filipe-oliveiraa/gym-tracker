@@ -144,3 +144,5 @@ textarea { font: inherit; color: var(--chalk); background: var(--rubber); border
 .plates::before { content: ""; width: 34px; height: 12px; background: #c9ced6; border-radius: 3px; flex: none; }
 .plate-chip { flex: none; display: flex; align-items: center; justify-content: center; width: 30px; height: var(--h);
   background: var(--c); color: var(--t); border-radius: 5px; font-size: 12px; font-weight: 800; writing-mode: vertical-rl; }
+.sets.uni td.in { width: 60px; }
+.sets.uni td.in:nth-of-type(3) { width: 72px; }

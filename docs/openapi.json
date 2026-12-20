@@ -68,6 +68,12 @@
             "title": "Name",
             "type": "string"
           },
+          "unilateral": {
+            "default": false,
+            "description": "One side at a time: sets record left and right reps",
+            "title": "Unilateral",
+            "type": "boolean"
+          },
           "user": {
             "anyOf": [
               {
@@ -78,12 +84,89 @@
               }
             ],
             "title": "User"
+          },
+          "weight_mode": {
+            "default": "total",
+            "description": "'total' (bar + plates, machine) or 'each' (per dumbbell/side)",
+            "enum": [
+              "total",
+              "each"
+            ],
+            "title": "Weight Mode",
+            "type": "string"
           }
         },
         "required": [
           "name"
         ],
         "title": "ExerciseIn",
+        "type": "object"
+      },
+      "ExercisePatch": {
+        "properties": {
+          "equipment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equipment"
+          },
+          "muscle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muscle"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "unilateral": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unilateral"
+          },
+          "weight_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "total",
+                  "each"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Mode"
+          }
+        },
+        "title": "ExercisePatch",
         "type": "object"
       },
       "Export": {
@@ -174,13 +257,23 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "unilateral": {
+            "title": "Unilateral",
+            "type": "boolean"
+          },
+          "weight_mode": {
+            "title": "Weight Mode",
+            "type": "string"
           }
         },
         "required": [
           "id",
           "name",
           "muscle",
-          "equipment"
+          "equipment",
+          "weight_mode",
+          "unilateral"
         ],
         "title": "ExportExerciseInfo",
         "type": "object"
@@ -242,13 +335,28 @@
       "ExportSet": {
         "properties": {
           "reps": {
+            "description": "Reps; on unilateral exercises the left side",
             "maximum": 1000.0,
             "minimum": 1.0,
             "title": "Reps",
             "type": "integer"
           },
+          "reps_r": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Right side reps, unilateral exercises only",
+            "title": "Reps R"
+          },
           "weight": {
-            "description": "kg; 0 means bodyweight",
+            "description": "kg, as the exercise's weight_mode says; 0 means bodyweight",
             "maximum": 1000.0,
             "minimum": 0.0,
             "title": "Weight",
@@ -386,6 +494,22 @@
             "minItems": 1,
             "title": "Sets",
             "type": "array"
+          },
+          "unilateral": {
+            "default": false,
+            "description": "Used only if the exercise has to be created",
+            "title": "Unilateral",
+            "type": "boolean"
+          },
+          "weight_mode": {
+            "default": "total",
+            "description": "Used only if the exercise has to be created",
+            "enum": [
+              "total",
+              "each"
+            ],
+            "title": "Weight Mode",
+            "type": "string"
           }
         },
         "required": [
@@ -644,7 +768,22 @@
                 "type": "null"
               }
             ],
+            "description": "Reps; on unilateral exercises the left side",
             "title": "Reps"
+          },
+          "reps_r": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Right side reps (unilateral exercises only)",
+            "title": "Reps R"
           },
           "weight": {
             "anyOf": [
@@ -831,7 +970,7 @@
   "info": {
     "description": "Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
     "title": "Gym Tracker API",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -933,6 +1072,57 @@
           }
         },
         "summary": "Create Exercise",
+        "tags": [
+          "Exercises"
+        ]
+      }
+    },
+    "/api/exercises/{exercise_id}": {
+      "patch": {
+        "description": "Changes name, muscle, equipment or how weight and sides are logged. Applies to past sets too\n(volume is computed from these settings).",
+        "operationId": "patch_exercise_api_exercises__exercise_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExercisePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit an exercise",
         "tags": [
           "Exercises"
         ]

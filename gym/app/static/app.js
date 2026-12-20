@@ -46,7 +46,12 @@ const fmtTime = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-di
 const mins = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 60000));
 const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`);
 const load = (w) => (w > 0 ? num(w) : "BW");
-const setsText = (sets) => sets.map((s) => `${load(s.weight)}×${s.reps}`).join("   ");
+const repsText = (s) => (s.reps_r != null ? `${s.reps}/${s.reps_r}` : `${s.reps}`);
+const setsText = (sets) => sets.map((s) => `${load(s.weight)}×${repsText(s)}`).join("   ");
+const effReps = (s) => (s.reps_r != null ? Math.min(s.reps, s.reps_r) : s.reps);
+// How the weight is read, shown under the exercise name
+const loadHint = (e) => [e.weight_mode === "each" ? (e.equipment === "Dumbbell" ? "kg per dumbbell" : "kg per side") : "",
+  e.unilateral ? "one side at a time, left and right reps" : ""].filter(Boolean).join(", ");
 const ago = (iso) => {
   const d = Math.round((Date.now() - new Date(iso)) / 86400000);
   return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 14 ? `${d} days ago` : fmtDate(iso);
@@ -163,11 +168,15 @@ function pickExercise(exclude = []) {
         body.innerHTML = `<h1>${esc(name)}</h1>
           <label class="field">Main muscle<select id="m">${muscles.map((m) => `<option>${m}</option>`).join("")}</select></label>
           <label class="field" style="margin-top:12px">Equipment<select id="q">${equip.map((m) => `<option>${m}</option>`).join("")}</select></label>
+          <label class="field" style="margin-top:12px">Weight you enter<select id="wm"><option value="total">Total (bar and plates, machine stack)</option><option value="each">Per dumbbell or per side</option></select></label>
+          <label class="field" style="margin-top:12px">Sides<select id="uni"><option value="0">Both together</option><option value="1">One side at a time (left and right reps)</option></select></label>
           <button class="btn btn-primary btn-block btn-big" id="mk" style="margin-top:22px">Create exercise</button>
           <button class="btn btn-link btn-block" data-x>Cancel</button>`;
+        $("#q", sh).onchange = (ev) => { $("#wm", sh).value = ev.target.value === "Dumbbell" ? "each" : "total"; };
         $("#mk", sh).onclick = async () => {
           try {
-            const e = await api("exercises", { method: "POST", body: { name, muscle: $("#m", sh).value, equipment: $("#q", sh).value, user: S.user } });
+            const e = await api("exercises", { method: "POST", body: { name, muscle: $("#m", sh).value, equipment: $("#q", sh).value,
+              weight_mode: $("#wm", sh).value, unilateral: $("#uni", sh).value === "1", user: S.user } });
             await exercises(true);
             done(e);
           } catch (err) { fail(err); }
@@ -320,13 +329,15 @@ async function viewWorkout(id) {
           <div class="spread"><a class="ex-name" href="#/exercise/${e.exercise_id}">${esc(e.name)}</a>
             <div class="row">${e.equipment === "Barbell" ? `<button class="btn btn-sm" data-plates="${e.exercise_id}">Plates</button>` : ""}
             <button class="icon-btn" data-rmex="${e.exercise_id}" aria-label="Remove ${esc(e.name)}">✕</button></div></div>
+          ${loadHint(e) ? `<div class="ex-last">${loadHint(e)}</div>` : ""}
           <div class="ex-last">${e.previous.length ? `Last time ${setsText(e.previous)}` : "First time logging this one"}</div>
-          <table class="sets"><thead><tr><th>Set</th><th>Last</th><th>kg</th><th>Reps</th><th><span class="sr">Done</span></th></tr></thead><tbody>
+          <table class="sets${e.unilateral ? " uni" : ""}"><thead><tr><th>Set</th><th>Last</th><th>kg</th>${e.unilateral ? "<th>Left</th><th>Right</th>" : "<th>Reps</th>"}<th><span class="sr">Done</span></th></tr></thead><tbody>
           ${e.sets.map((s, i) => `<tr class="${s.done ? "done" : ""}" data-set="${s.id}">
             <td class="n">${i + 1}</td>
-            <td class="prev">${e.previous[i] ? `<button data-copy="${i}" aria-label="Use last time">${load(e.previous[i].weight)}×${e.previous[i].reps}</button>` : "–"}</td>
+            <td class="prev">${e.previous[i] ? `<button data-copy="${i}" aria-label="Use last time">${load(e.previous[i].weight)}×${repsText(e.previous[i])}</button>` : "–"}</td>
             <td class="in"><input type="text" inputmode="decimal" data-f="weight" value="${s.weight ? num(s.weight) : ""}" placeholder="0" aria-label="Weight, set ${i + 1}"></td>
-            <td class="in"><input type="text" inputmode="numeric" pattern="[0-9]*" data-f="reps" value="${s.reps || ""}" placeholder="0" aria-label="Reps, set ${i + 1}"></td>
+            <td class="in"><input type="text" inputmode="numeric" pattern="[0-9]*" data-f="reps" value="${s.reps || ""}" placeholder="0" aria-label="${e.unilateral ? "Left reps" : "Reps"}, set ${i + 1}"></td>
+            ${e.unilateral ? `<td class="in"><input type="text" inputmode="numeric" pattern="[0-9]*" data-f="reps_r" value="${s.reps_r || ""}" placeholder="0" aria-label="Right reps, set ${i + 1}"></td>` : ""}
             <td><button class="plate" data-done aria-label="Set ${i + 1} done" aria-pressed="${!!s.done}">✓</button></td></tr>`).join("")}
           </tbody></table>
           <div class="ex-foot"><button class="btn-link" data-addset="${e.exercise_id}">Add set</button>
@@ -373,6 +384,7 @@ async function viewWorkout(id) {
         $('[data-f="reps"]', tr).value = p.reps;
         await saveField(tr, "weight", p.weight);
         await saveField(tr, "reps", p.reps);
+        if (e.unilateral && p.reps_r != null) { $('[data-f="reps_r"]', tr).value = p.reps_r; await saveField(tr, "reps_r", p.reps_r); }
         return;
       }
       if (b.hasAttribute("data-done")) {
@@ -381,20 +393,23 @@ async function viewWorkout(id) {
         const s = e.sets.find((x) => x.id == tr.dataset.set);
         const weight = parseNum($('[data-f="weight"]', tr).value);
         const reps = Math.round(parseNum($('[data-f="reps"]', tr).value));
+        const rInput = $('[data-f="reps_r"]', tr);
+        const repsR = rInput ? Math.round(parseNum(rInput.value)) : null;
         if (!s.done && reps <= 0) { $('[data-f="reps"]', tr).focus(); return toast("Add the reps first"); }
+        if (!s.done && rInput && repsR <= 0) { rInput.focus(); return toast("Add the right side reps"); }
         // Optimistic: tick now, roll back if the server says no
         const next = !s.done;
-        Object.assign(s, { weight, reps, done: next ? 1 : 0 });
+        Object.assign(s, { weight, reps, reps_r: repsR, done: next ? 1 : 0 });
         tr.classList.toggle("done", next);
         b.setAttribute("aria-pressed", next);
         if (next && live) Rest.start(e.rest_s);
         if (next && navigator.vibrate) navigator.vibrate(15);
         try {
-          const r = await patchSet(s.id, { weight, reps, done: next });
+          const r = await patchSet(s.id, rInput ? { weight, reps, reps_r: repsR, done: next } : { weight, reps, done: next });
           if (next && r.prs.length) {
             toast(r.prs.includes("reps") ? `New record: ${e.name}, ${reps} reps`
               : r.prs.includes("weight") ? `New record: heaviest ${e.name}, ${kg(weight)}`
-              : `New record: ${e.name}, estimated 1RM ${kg(e1rm(weight, reps))}`, true);
+              : `New record: ${e.name}, estimated 1RM ${kg(e1rm(weight, rInput ? Math.min(reps, repsR) : reps))}`, true);
           }
         } catch (err) {
           s.done = next ? 0 : 1; tr.classList.toggle("done", !next); b.setAttribute("aria-pressed", !next);
@@ -500,6 +515,7 @@ async function viewExercise(id) {
     view.innerHTML = `
       <button class="btn-link" data-back>Back</button>
       <h1>${esc(st.exercise.name)}</h1>
+      ${loadHint(st.exercise) ? `<p class="muted" style="margin-top:-10px">${loadHint(st.exercise)}</p>` : ""}
       ${bodyweight ? `<div class="records">
         <div><b>${pr.reps.value} reps</b><span class="small muted">best set, ${fmtDate(pr.reps.date)}</span></div>
         <div><b>${st.sessions.length}</b><span class="small muted">sessions logged</span></div>
@@ -513,7 +529,15 @@ async function viewExercise(id) {
       <h2>Every session</h2><div class="list">
       ${st.sessions.slice().reverse().map((s) => `<a class="item" href="#/workout/${s.workout_id}">
         <div class="spread"><span class="item-title">${fmtDate(s.date)}</span><span class="small muted">${bodyweight ? `${s.total_reps} reps` : `1RM ${kg(s.best_e1rm)}`}</span></div>
-        <div class="item-sub">${setsText(s.sets)}</div></a>`).join("")}</div>` : ""}`;
+        <div class="item-sub">${setsText(s.sets)}${s.reps_left != null ? `<br>Left ${s.reps_left} reps, right ${s.reps_right}` : ""}</div></a>`).join("")}</div>` : ""}
+      <h2>How it is logged</h2>
+      <div class="seg" role="radiogroup" aria-label="Weight you enter">
+        <button data-wm="total" class="${st.exercise.weight_mode === "total" ? "on" : ""}">Total weight</button>
+        <button data-wm="each" class="${st.exercise.weight_mode === "each" ? "on" : ""}">Per dumbbell or side</button></div>
+      <div class="seg" role="radiogroup" aria-label="Sides" style="margin-top:8px">
+        <button data-uni="0" class="${!st.exercise.unilateral ? "on" : ""}">Both sides together</button>
+        <button data-uni="1" class="${st.exercise.unilateral ? "on" : ""}">One side at a time</button></div>
+      <p class="small muted" style="margin-top:8px">Applies to every workout with this exercise, past ones included. Shared with everyone.</p>`;
   };
   render();
   view.onclick = (ev) => {
@@ -521,6 +545,10 @@ async function viewExercise(id) {
     if (!b) return;
     if (b.hasAttribute("data-back")) return history.length > 1 ? history.back() : (location.hash = "#/exercises");
     if (b.dataset.m) { metric = b.dataset.m; localStorage.setItem("gym.metric", metric); render(); }
+    if (b.dataset.wm || b.dataset.uni) {
+      const body = b.dataset.wm ? { weight_mode: b.dataset.wm } : { unilateral: b.dataset.uni === "1" };
+      api(`exercises/${id}`, { method: "PATCH", body }).then((ex) => { st.exercise = ex; S.exercises = null; render(); toast("Saved"); }).catch(fail);
+    }
   };
 }
 

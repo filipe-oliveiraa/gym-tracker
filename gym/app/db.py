@@ -101,6 +101,26 @@ MIGRATIONS: list[tuple[int, str]] = [
         CREATE UNIQUE INDEX IF NOT EXISTS workouts_import_key ON workouts(user, import_key) WHERE import_key IS NOT NULL;
         CREATE INDEX IF NOT EXISTS workouts_import_batch ON workouts(import_batch)
     """),
+    # Load semantics: weight_mode 'total' (bar + plates, machine stack) or 'each' (per dumbbell, per hand, per side).
+    # unilateral = one side at a time; sets then hold reps (left) and reps_r (right).
+    (4, """
+        ALTER TABLE exercises ADD COLUMN weight_mode TEXT NOT NULL DEFAULT 'total';
+        ALTER TABLE exercises ADD COLUMN unilateral INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE sets ADD COLUMN reps_r INTEGER;
+        UPDATE exercises SET weight_mode = 'each' WHERE equipment = 'Dumbbell' AND created_by IS NULL;
+        UPDATE exercises SET unilateral = 1 WHERE created_by IS NULL AND name IN
+            ('Bulgarian Split Squat', 'Lunge', 'Dumbbell Row');
+        INSERT OR IGNORE INTO exercises(name, muscle, equipment, weight_mode, unilateral) VALUES
+            ('Single-Leg Press', 'Quads', 'Machine', 'total', 1),
+            ('Single-Leg Extension', 'Quads', 'Machine', 'total', 1),
+            ('Single-Leg Curl', 'Hamstrings', 'Machine', 'total', 1),
+            ('Single-Leg Romanian Deadlift', 'Hamstrings', 'Dumbbell', 'each', 1),
+            ('Step-up', 'Quads', 'Dumbbell', 'each', 1),
+            ('Single-Arm Cable Row', 'Back', 'Cable', 'total', 1),
+            ('Single-Arm Lat Pulldown', 'Back', 'Cable', 'total', 1),
+            ('Concentration Curl', 'Biceps', 'Dumbbell', 'each', 1),
+            ('Single-Arm Overhead Press', 'Shoulders', 'Dumbbell', 'each', 1)
+    """),
 ]
 
 
@@ -130,7 +150,8 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript(SCHEMA)
-    migrate(conn)
+    # Seed before migrating: migrations may refine the seeded rows (e.g. migration 4 sets weight modes)
     if conn.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] == 0:
         conn.executemany("INSERT INTO exercises(name, muscle, equipment) VALUES (?,?,?)", SEED)
+    migrate(conn)
     return conn
