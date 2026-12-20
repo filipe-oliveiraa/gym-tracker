@@ -19,7 +19,7 @@ Log sets pre-filled from last time, rest timer, records (heaviest, estimated 1RM
 | [docs/decisions.md](docs/decisions.md) | Why it is built this way |
 | [docs/backlog.md](docs/backlog.md) | What is next |
 | [CLAUDE.md](CLAUDE.md) | How to change and release it (for agents and humans) |
-| [gym/CHANGELOG.md](gym/CHANGELOG.md) | Release notes (shown in HA) |
+| [gym/CHANGELOG.md](gym/CHANGELOG.md) | Release notes (generated from commits, shown in HA) |
 
 ## First install (once)
 1. After the first CI publish: GitHub > Packages > `gym-tracker-aarch64` > Package settings > Change visibility > Public.
@@ -32,3 +32,6 @@ pip install -r gym/requirements.txt pytest httpx ruff==0.16.9 playwright
 cd gym && DATA_DIR=/tmp/gym python -m uvicorn app.main:app --reload --port 8099
 pytest -q && ruff check gym tests tools && node --check gym/app/static/app.js && python tests/e2e.py
 ```
+
+## Releases
+Automatic. Commit with Conventional Commits (`feat:` minor, `fix:` patch, `!` major) and push to `main`; after tests and e2e pass, CI picks the version, builds the arm64 image, updates `gym/config.yaml` and `gym/CHANGELOG.md`, tags `vX.Y.Z` and creates a GitHub release. Home Assistant then shows "Update". Other commit types do not release; a release can be forced from Actions > CI > Run workflow.

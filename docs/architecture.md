@@ -39,7 +39,8 @@ Users are plain names from the add-on options, stored as text on rows. Renaming 
 See `api.md`. Bulk writes snapshot the database first (`pre-import-*.db`, `pre-undo-*.db` in `/data`, last 10 kept).
 
 ## CI/CD
-`.github/workflows/ci.yaml`
-1. `test`: ruff (pinned), `node --check`, pytest, HA add-on linter.
+`.github/workflows/ci.yaml`, on every push and PR:
+1. `test`: ruff (pinned), `node --check`, pytest (API, migrations, OpenAPI drift, release logic), HA add-on linter, warning for non-Conventional commit subjects.
 2. `e2e`: Playwright Chromium, `tests/e2e.py`, screenshots uploaded as an artifact.
-3. `publish` (main only, after both): if `gym/config.yaml` has a version not yet in GHCR, build linux/arm64 and push `:<version>` and `:latest`.
+3. `release` (main only, after both; also manual with a forced bump): `tools/release.py` reads commits since the last `v*` tag and picks the bump (`feat` minor, `fix`/`perf` patch, `!`/`BREAKING CHANGE` major, minor while 0.x). If there is one: build linux/arm64 and push `:<version>` and `:latest` to GHCR, then commit `chore(release): vX.Y.Z [skip ci]` with the new `config.yaml` version and generated CHANGELOG section, tag `vX.Y.Z`, create the GitHub release. The bot's push does not trigger CI again.
+Version tags start at v0.1.0; `gym/config.yaml` on `main` is always the released version, which is what Home Assistant reads.

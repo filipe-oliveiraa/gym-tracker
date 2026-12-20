@@ -21,9 +21,9 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
    (In the cloud session add `--chrome /usr/bin/google-chrome` to e2e if Playwright's browser is missing.)
 6. Look at the result: run the app (`cd gym && DATA_DIR=/tmp/gym python -m uvicorn app.main:app --port 8099`) and screenshot it at 390x844 (`tests/e2e.py --shots DIR` does it). Check the screenshots, do not ship blind.
 7. Update docs in the same commit: `docs/features.md` for anything a user notices, `docs/decisions.md` for a choice made or reversed, `docs/backlog.md` (add new ideas, move done items), `docs/architecture.md` for structure, data or CI.
-8. Release: bump `version` in `gym/config.yaml` (semver: patch = fix, minor = feature) and add a CHANGELOG entry (HA shows it). Without the bump CI tests but publishes nothing.
-9. Push to `main` (small, safe) or a branch + PR (risky: schema, data handling). Watch CI until green: `test`, `e2e`, `publish`. Red means read the log, fix, push again.
-10. Tell Filipe what changed, the new version, and that HA will show "Update" on the add-on. Say what to try on the phone.
+8. Commit with Conventional Commits, because CI derives the version from them: `feat: ...` (minor), `fix: ...` / `perf: ...` (patch), `feat!: ...` or a `BREAKING CHANGE:` line in the body (major; minor while 0.x). `docs:`, `test:`, `ci:`, `chore:`, `refactor:`, `style:` do not release. Write the subject for the changelog reader (HA shows it): "feat: plate calculator on barbell exercises". Never edit `version` in `gym/config.yaml` or `gym/CHANGELOG.md` by hand.
+9. Push to `main` (small, safe) or a branch + PR (risky: schema, data handling). Watch CI until green: `test`, `e2e`, `release` (it builds the image, commits `chore(release): vX.Y.Z`, tags and creates the GitHub release). Pull before your next change: the bot commit is on `main`. Red means read the log, fix, push again.
+10. Tell Filipe what changed, the new version (from the release job), and that HA will show "Update" on the add-on. Say what to try on the phone.
 
 ## 3. Rules
 - Bulk writes (import, undo, anything new of that kind): dry run by default, snapshot before writing, marked with a source/batch, undoable. To touch real data use the HA ops `gym()` helper (`docs/api.md`), dry run first and show Filipe the summary before writing.
@@ -39,6 +39,7 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 - iOS Safari only gives a decimal keypad with `inputmode="decimal"`, and it shows a comma in PT locale.
 - No service worker: it requires HTTPS and the app is served over HTTP on the tailnet.
 - GHCR packages are created private on first push; Filipe made `gym-tracker-aarch64` public once. A new image name would need the same.
-- Supervisor caches images by version: pushing a changed image under the same version does nothing on the Pi.
+- Supervisor caches images by version: a changed image under the same version does nothing on the Pi. Releases always bump.
+- Force a release without feat/fix commits: Actions > CI > Run workflow > bump. The release job's push to `main` fails if someone pushed meanwhile; the next run releases both.
 - `docs/openapi.json` depends on the exact FastAPI/Pydantic versions: they are pinned in `gym/requirements.txt`; generate it with those installed (a venv), or the drift test fails in CI.
 - Ruff is pinned with an explicit rule set in `pyproject.toml`; newer ruff defaults differ between machines.
