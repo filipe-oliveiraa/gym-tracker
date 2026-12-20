@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+### Features
+- Optional HTTPS on the tailnet through the add-on's own Tailscale node (only this app is exposed)
+
 ## 0.6.0
 ### Features
 - Faster logging: next-set ring and auto-scroll, edits carry to later sets, rest timer shows what is next, beeps and remembers your rest per exercise
