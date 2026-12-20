@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.0
+### Features
+- Food search shows the plain food first and the keyboard Search key searches online
+
 ## 0.13.0
 ### Features
 - Lan_access option to keep the app off the home network (HTTPS over Tailscale only)
