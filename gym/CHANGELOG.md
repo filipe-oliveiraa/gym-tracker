@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+### Features
+- Food tracking with barcode scanning (Open Food Facts), search, hand-made foods, meals and daily kcal and macro goals
+
 ## 0.7.0
 ### Features
 - Optional HTTPS on the tailnet through the add-on's own Tailscale node (only this app is exposed)
