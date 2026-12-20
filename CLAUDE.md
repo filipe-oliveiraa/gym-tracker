@@ -32,7 +32,7 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 - Colours only from the tokens in `style.css` (plate colours: blue act, green done, yellow record, red destructive).
 - Never commit data files (`*.db`), screenshots with real data, or tokens.
 - Do not add auth, accounts or cloud services without asking: the network boundary is Tailscale + HA login (ingress).
-- Keep `gym/config.yaml` minimal: the add-on linter rejects keys that only restate defaults.
+- Keep `gym/config.yaml` minimal: the add-on linter rejects keys that only restate defaults and obsolete ones (`watchdog`: the image HEALTHCHECK is used instead).
 
 ## 4. Gotchas
 - `location.hash` set to the current hash does not fire `hashchange`: call `route()` directly.
