@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.0
+### Features
+- UX review fixes: readable contrast, 44 px targets, clearer workout screen, empty workouts named after the routine
+
 ## 0.21.1
 ### Fixes
 - Online food search works again (Open Food Facts moved full-text search to Search-a-licious)
