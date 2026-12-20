@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+### Features
+- Faster logging: next-set ring and auto-scroll, edits carry to later sets, rest timer shows what is next, beeps and remembers your rest per exercise
+
 ## 0.5.0
 ### Features
 - Weight per dumbbell or per side, and unilateral exercises with left and right reps
