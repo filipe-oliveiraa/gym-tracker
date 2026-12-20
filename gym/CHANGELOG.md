@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.0
+### Features
+- Favourites with categories, usual foods per meal with one-tap add, recipes, MyFitnessPal-style search
+
 ## 0.16.1
 ### Fixes
 - Food search forgives typos and split or joined words
