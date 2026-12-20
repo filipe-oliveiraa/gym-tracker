@@ -11,7 +11,9 @@ What the app does today, from the user's side. Keep this in sync with every rele
 - Every set is pre-filled with the same set from the last session of that exercise. The "Last" column shows it; tap it to copy it back.
 - Weight accepts a comma or a dot (iOS Portuguese keypad). Bodyweight sets use 0 kg and show as "BW".
 - Tap the circle to complete a set. That starts the rest timer and checks for records. Sets that are never ticked are dropped when the workout is finished.
-- Rest timer: per exercise (routine value, default 120 s), plus/minus 15 s, skip; vibrates where the browser allows; survives reloads.
+- The next set to do has a blue ring. After a tick the page scrolls to it when it is in the next exercise or off screen. When every set is ticked, Finish pulses.
+- Changing a set's weight or reps also changes the later unticked sets that still had the old value (80 to 82.5 on set 1 moves sets 2 and 3). Sets you already changed keep their value.
+- Rest timer: starts on every tick, shows what comes next ("Next: Bench Press, set 2, 82.5 × 8"), plus/minus 15 s, skip, beeps when it ends (and vibrates where the browser allows), survives reloads. Its length per exercise is the routine's value (default 120 s) until you adjust it with plus/minus 15: the app then remembers your length for that exercise on that phone.
 - Screen stays on while a workout is open (Safari 16.4+).
 - Plate calculator on barbell exercises: plates per side for the weight of the next set, 20/15/10 kg bar, plates 25 to 1.25 kg.
 - Workout notes at the bottom. Name is editable at the top.
