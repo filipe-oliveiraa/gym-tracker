@@ -28,6 +28,7 @@ options:
   notify:
     - Filipe=mobile_app_iphone_de_filipe
     - Sofia=mobile_app_iphone_17_de_sofia
+  lan_access: true
 schema:
   users:
     - str
@@ -35,3 +36,4 @@ schema:
   tailscale_hostname: match(^[a-z0-9-]{1,40}$)?
   notify:
     - match(^[^=]+=[a-z0-9_.]+$)
+  lan_access: bool

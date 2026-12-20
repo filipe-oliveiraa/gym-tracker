@@ -546,3 +546,18 @@ def test_drop_sets(client):
     w2 = client.post("/api/workouts", json={"user": "Sofia"}).json()
     w2 = client.post(f"/api/workouts/{w2['id']}/exercises", json={"exercise_id": curl}).json()
     assert [x["kind"] for x in w2["exercises"][0]["sets"]] == ["normal", "drop", "drop"]
+
+
+def test_lan_access_off_blocks_home_network(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("GYM_LAN_ACCESS", "false")
+    from app import db, main
+    importlib.reload(db)
+    importlib.reload(main)
+    lan = TestClient(main.app, client=("192.168.1.50", 5000))
+    assert lan.get("/healthz").status_code == 403
+    for ok in ("127.0.0.1", "172.30.32.2", "172.30.33.5", "100.101.1.2"):
+        assert TestClient(main.app, client=(ok, 5000)).get("/healthz").status_code == 200
+    monkeypatch.setenv("GYM_LAN_ACCESS", "true")
+    assert lan.get("/healthz").status_code == 200

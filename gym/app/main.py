@@ -44,6 +44,33 @@ app = FastAPI(
 app.add_middleware(GZipMiddleware, minimum_size=800)
 
 
+def lan_access():
+    """Add-on option `lan_access`: false blocks the plain port for devices on the home network. Allowed then:
+    localhost (Tailscale HTTPS proxy, healthcheck) and the Supervisor network (HA ingress, the Terminal add-on)."""
+    raw = os.environ.get("GYM_LAN_ACCESS")
+    if raw is not None:
+        return raw.lower() != "false"
+    opts = db.DATA_DIR / "options.json"
+    return json.loads(opts.read_text()).get("lan_access", True) if opts.exists() else True
+
+
+@app.middleware("http")
+async def only_trusted_networks(request: Request, call_next):
+    import ipaddress
+    if not lan_access():
+        host = request.client.host if request.client else ""
+        try:
+            ip = ipaddress.ip_address(host)
+            nets = ("172.30.32.0/23", "100.64.0.0/10")  # Supervisor network, Tailscale addresses
+            trusted = ip.is_loopback or any(ip in ipaddress.ip_network(n) for n in nets)
+        except ValueError:
+            trusted = host in ("testclient", "testserver")
+        if not trusted:
+            return Response("Not available on the home network. Open https://gym.<tailnet>.ts.net with Tailscale on.",
+                            status_code=403, media_type="text/plain")
+    return await call_next(request)
+
+
 class CachedStatic(StaticFiles):
     """Assets are referenced with ?v=<version>, so the browser may keep them for a long time."""
 
