@@ -121,6 +121,47 @@ MIGRATIONS: list[tuple[int, str]] = [
             ('Concentration Curl', 'Biceps', 'Dumbbell', 'each', 1),
             ('Single-Arm Overhead Press', 'Shoulders', 'Dumbbell', 'each', 1)
     """),
+    # Nutrition: foods (cached from Open Food Facts or created by hand), what each person ate, daily goals.
+    # Nutrients are per 100 g (or 100 ml when unit = 'ml').
+    (5, """
+        CREATE TABLE IF NOT EXISTS foods (
+            id INTEGER PRIMARY KEY,
+            source TEXT NOT NULL DEFAULT 'custom',
+            barcode TEXT UNIQUE,
+            name TEXT NOT NULL,
+            brand TEXT NOT NULL DEFAULT '',
+            unit TEXT NOT NULL DEFAULT 'g',
+            kcal REAL NOT NULL DEFAULT 0,
+            protein REAL NOT NULL DEFAULT 0,
+            carbs REAL NOT NULL DEFAULT 0,
+            fat REAL NOT NULL DEFAULT 0,
+            fiber REAL,
+            sugar REAL,
+            salt REAL,
+            serving_g REAL,
+            serving_label TEXT,
+            created_by TEXT,
+            updated_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS foods_name ON foods(name COLLATE NOCASE);
+        CREATE TABLE IF NOT EXISTS food_logs (
+            id INTEGER PRIMARY KEY,
+            user TEXT NOT NULL,
+            day TEXT NOT NULL,
+            meal TEXT NOT NULL DEFAULT 'snack',
+            food_id INTEGER NOT NULL REFERENCES foods(id),
+            grams REAL NOT NULL,
+            logged_at TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT 'app',
+            import_batch TEXT
+        );
+        CREATE INDEX IF NOT EXISTS food_logs_user_day ON food_logs(user, day);
+        CREATE INDEX IF NOT EXISTS food_logs_food ON food_logs(user, food_id);
+        CREATE TABLE IF NOT EXISTS nutrition_goals (
+            user TEXT PRIMARY KEY,
+            kcal REAL, protein REAL, carbs REAL, fat REAL
+        )
+    """),
 ]
 
 

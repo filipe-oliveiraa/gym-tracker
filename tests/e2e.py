@@ -24,6 +24,21 @@ def free_port():
         return s.getsockname()[1]
 
 
+def lan_ip():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+
+
+def barcode_png(path):
+    """EAN-13 image for the photo scan; returns the 13-digit code."""
+    import barcode
+    from barcode.writer import ImageWriter
+    code = barcode.get("ean13", "560123456789", writer=ImageWriter())
+    code.save(str(path)[:-4], options={"module_width": 0.4, "module_height": 18, "quiet_zone": 8, "write_text": False})
+    return code.get_fullcode()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--chrome")
@@ -31,13 +46,16 @@ def main():
     args = ap.parse_args()
     port, data = free_port(), tempfile.mkdtemp()
     env = {**os.environ, "DATA_DIR": data, "GYM_USERS": "Filipe,Sofia"}
-    server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)],
+    server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", str(port)],
                               cwd=ROOT / "gym", env=env)
-    base = f"http://127.0.0.1:{port}/"
+    # Use the machine's LAN address, not localhost: like a phone on plain HTTP over Tailscale, this is not a
+    # secure context, so the barcode scanner takes the photo path.
+    lan = lan_ip()
+    base = f"http://{lan}:{port}/"
     try:
         for _ in range(50):
             try:
-                urllib.request.urlopen(base + "healthz")
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz")
                 break
             except OSError:
                 time.sleep(0.2)
@@ -112,6 +130,37 @@ def main():
             page.locator(".item", has_text="Bench Press").first.click()
             expect(page.locator(".records")).to_contain_text("62.5 kg")
             shot("exercise")
+            # Food: scan a product from a photo, log it, set goals, find a hand-made food by search
+            import json as _json
+            png = Path(data) / "ean.png"
+            ean = barcode_png(png)
+            def post_food(payload):
+                urllib.request.urlopen(urllib.request.Request(
+                    base + "api/foods", method="POST", headers={"Content-Type": "application/json"},
+                    data=_json.dumps(payload).encode()))
+            post_food({"name": "Iogurte grego", "kcal": 97, "protein": 9, "carbs": 4, "fat": 5, "serving_g": 125,
+                       "barcode": ean})
+            post_food({"name": "Marmita frango e arroz", "kcal": 150, "protein": 14, "carbs": 18, "fat": 2,
+                       "serving_g": 400})
+            page.get_by_role("link", name="Food").click()
+            page.get_by_role("button", name="Scan or add food").click()
+            page.get_by_role("button", name="Scan", exact=True).click()
+            page.locator("#snap").set_input_files(str(png))
+            expect(page.locator(".sheet h1")).to_contain_text("Iogurte grego", timeout=15000)
+            page.locator(".sheet").get_by_role("button", name="125 g").click()
+            page.locator(".sheet [data-add]").click()
+            expect(page.locator(".kcal b")).to_have_text("121")
+            page.get_by_role("button", name="Set daily goals").click()
+            page.locator('[data-k="kcal"]').fill("2600")
+            page.locator('[data-k="protein"]').fill("160")
+            page.get_by_role("button", name="Save goals").click()
+            expect(page.locator(".kcal")).to_contain_text("of 2600 kcal")
+            page.locator('[data-add="lunch"]').click()
+            page.locator("#fq").fill("marmita")
+            page.locator(".pick", has_text="Marmita frango e arroz").click()
+            page.locator(".sheet [data-add]").click()
+            expect(page.locator(".kcal b")).to_have_text("721")
+            shot("food")
             assert not errors, errors
             browser.close()
         print("e2e OK")

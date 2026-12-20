@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -19,12 +19,13 @@ from pydantic import BaseModel, Field
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "1.2.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "1.3.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 TAGS = [
     {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
     {"name": "Exercises", "description": "Shared exercise catalogue and per-person statistics."},
     {"name": "Routines", "description": "Per-person workout templates."},
     {"name": "Progress", "description": "Summaries and CSV export."},
+    {"name": "Nutrition", "description": "Foods (Open Food Facts cache and hand-made), what each person ate, goals."},
     {"name": "Data", "description": "Bulk export and import for scripts and agents. Import is dry-run by default, "
                                     "idempotent per (user, key), snapshots the database before writing and can be "
                                     "undone per batch."},
@@ -899,3 +900,309 @@ def undo_import(body: UndoRequest):
             c.execute("ROLLBACK")
             raise
     return result
+
+
+# ---------- nutrition ----------
+# Foods come from Open Food Facts (barcode or online search, cached here) or are created by hand.
+# Open Food Facts data: (c) Open Food Facts contributors, ODbL. Kept for private use in this household.
+
+MEALS = ("breakfast", "lunch", "dinner", "snack")
+Meal = Literal["breakfast", "lunch", "dinner", "snack"]
+NUTRIENTS = ("kcal", "protein", "carbs", "fat", "fiber", "sugar", "salt")
+OFF_FIELDS = ("code,product_name,product_name_pt,product_name_en,brands,nutriments,serving_quantity,serving_size,"
+              "product_quantity_unit")
+OFF_PRODUCT = os.environ.get("OFF_PRODUCT_URL", "https://world.openfoodfacts.org/api/v2/product/{code}.json?fields=" + OFF_FIELDS)
+OFF_SEARCH = os.environ.get("OFF_SEARCH_URL", "https://pt.openfoodfacts.org/cgi/search.pl?search_terms={q}&search_simple=1"
+                            "&json=1&page_size=20&fields=" + OFF_FIELDS)
+
+
+def off_get_json(url):
+    """GET a JSON document from Open Food Facts (tests replace this function)."""
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": f"GymTracker/{VERSION} (self-hosted, household use)"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return json.loads(r.read())
+
+
+def off_to_food(p):
+    """Open Food Facts product -> foods row, or None if it has no usable nutrition data."""
+    n = p.get("nutriments") or {}
+    kcal = n.get("energy-kcal_100g")
+    if kcal is None and n.get("energy_100g") is not None:
+        kcal = float(n["energy_100g"]) / 4.184
+    name = (p.get("product_name_pt") or p.get("product_name") or p.get("product_name_en") or "").strip()
+    if kcal is None or not name or not p.get("code"):
+        return None
+
+    def num(key):
+        v = n.get(key)
+        try:
+            return round(float(v), 2) if v not in (None, "") else None
+        except (TypeError, ValueError):
+            return None
+    serving = p.get("serving_quantity")
+    try:
+        serving = float(serving) if serving not in (None, "") else None
+    except (TypeError, ValueError):
+        serving = None
+    return {"source": "off", "barcode": str(p["code"]), "name": name[:120],
+            "brand": (p.get("brands") or "").split(",")[0].strip()[:60],
+            "unit": "ml" if (p.get("product_quantity_unit") or "").lower() == "ml" else "g",
+            "kcal": round(float(kcal), 1), "protein": num("proteins_100g") or 0, "carbs": num("carbohydrates_100g") or 0,
+            "fat": num("fat_100g") or 0, "fiber": num("fiber_100g"), "sugar": num("sugars_100g"), "salt": num("salt_100g"),
+            "serving_g": serving if serving and serving > 0 else None, "serving_label": (p.get("serving_size") or None)}
+
+
+def upsert_food(f):
+    """Insert or refresh a cached Open Food Facts product by barcode; returns the row."""
+    cols = list(f) + ["updated_at"]
+    vals = [f[k] for k in f] + [now()]
+    with _lock:
+        existing = q1("SELECT id, source FROM foods WHERE barcode = ?", (f["barcode"],))
+        if existing and existing["source"] != "off":
+            return q1("SELECT * FROM foods WHERE id = ?", (existing["id"],))  # never overwrite a hand-made food
+        if existing:
+            ex(f"UPDATE foods SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?", (*vals, existing["id"]))
+            return q1("SELECT * FROM foods WHERE id = ?", (existing["id"],))
+        fid = ex(f"INSERT INTO foods({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", vals)
+        return q1("SELECT * FROM foods WHERE id = ?", (fid,))
+
+
+class FoodIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    brand: str = ""
+    barcode: str | None = Field(None, pattern=r"^[0-9]{6,14}$")
+    unit: Literal["g", "ml"] = "g"
+    kcal: float = Field(ge=0, le=900, description="Per 100 g or 100 ml")
+    protein: float = Field(0, ge=0, le=100)
+    carbs: float = Field(0, ge=0, le=100)
+    fat: float = Field(0, ge=0, le=100)
+    fiber: float | None = Field(None, ge=0, le=100)
+    sugar: float | None = Field(None, ge=0, le=100)
+    salt: float | None = Field(None, ge=0, le=100)
+    serving_g: float | None = Field(None, gt=0, le=5000)
+    serving_label: str | None = Field(None, max_length=40)
+    user: str | None = None
+
+
+class FoodPatch(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=120)
+    brand: str | None = None
+    kcal: float | None = Field(None, ge=0, le=900)
+    protein: float | None = Field(None, ge=0, le=100)
+    carbs: float | None = Field(None, ge=0, le=100)
+    fat: float | None = Field(None, ge=0, le=100)
+    fiber: float | None = Field(None, ge=0, le=100)
+    sugar: float | None = Field(None, ge=0, le=100)
+    salt: float | None = Field(None, ge=0, le=100)
+    serving_g: float | None = Field(None, gt=0, le=5000)
+    serving_label: str | None = Field(None, max_length=40)
+
+
+def food_with_usage(f, user):
+    if user:
+        u = q1("""SELECT COUNT(*) AS times, MAX(logged_at) AS last_at,
+                         (SELECT grams FROM food_logs WHERE user = ? AND food_id = ? ORDER BY id DESC LIMIT 1) AS last_grams
+                  FROM food_logs WHERE user = ? AND food_id = ?""", (user, f["id"], user, f["id"]))
+        f = {**f, **u}
+    return f
+
+
+@app.get("/api/foods", tags=["Nutrition"], summary="Search foods (local, optionally Open Food Facts)")
+def search_foods(term: str = Query("", alias="q", max_length=80), user: str | None = None, online: bool = False,
+                 limit: int = 30):
+    """Without `q`: this person's most used foods. With `q`: local matches (name or brand), most used first.
+    `online=true` also searches Open Food Facts (Portugal first) and caches the results; it is rate-limited
+    upstream (10 searches per minute), so call it on an explicit user action only."""
+    if user:
+        check_user(user)
+    found = []
+    if online and term.strip():
+        import urllib.parse
+        try:
+            data = off_get_json(OFF_SEARCH.format(q=urllib.parse.quote(term.strip())))
+            for p in data.get("products", [])[:20]:
+                f = off_to_food(p)
+                if f:
+                    found.append(upsert_food(f)["id"])
+        except Exception as e:  # noqa: BLE001  network errors must not break local search
+            raise HTTPException(502, f"Open Food Facts did not answer: {e}") from e
+    if term.strip():
+        like = f"%{term.strip()}%"
+        rows = q("""SELECT f.*, (SELECT COUNT(*) FROM food_logs l WHERE l.food_id = f.id AND l.user = ?) AS uses
+                    FROM foods f WHERE f.name LIKE ? OR f.brand LIKE ? ORDER BY uses DESC, f.name COLLATE NOCASE LIMIT ?""",
+                 (user, like, like, limit))
+        if found:  # keep online hits that did not match the local LIKE (other spellings)
+            have = {r["id"] for r in rows}
+            rows += [q1("SELECT f.*, 0 AS uses FROM foods f WHERE id = ?", (i,)) for i in found if i not in have]
+    else:
+        rows = q("""SELECT f.*, COUNT(l.id) AS uses FROM foods f JOIN food_logs l ON l.food_id = f.id AND l.user = ?
+                    GROUP BY f.id ORDER BY MAX(l.id) DESC LIMIT ?""", (user, limit))
+    return [food_with_usage(r, user) for r in rows[:limit]]
+
+
+@app.get("/api/foods/barcode/{code}", tags=["Nutrition"], summary="Look up a barcode")
+def food_by_barcode(code: str, user: str | None = None, refresh: bool = False):
+    """Local cache first, then Open Food Facts. 404 if nobody knows the product (create it by hand then)."""
+    if not code.isdigit() or not 6 <= len(code) <= 14:
+        raise HTTPException(422, "A barcode is 6 to 14 digits")
+    local = q1("SELECT * FROM foods WHERE barcode = ?", (code,))
+    if local and not refresh:
+        return food_with_usage(local, user)
+    try:
+        data = off_get_json(OFF_PRODUCT.format(code=code))
+    except Exception as e:  # noqa: BLE001
+        if local:
+            return food_with_usage(local, user)
+        raise HTTPException(502, f"Open Food Facts did not answer: {e}") from e
+    f = off_to_food({**(data.get("product") or {}), "code": code}) if data.get("status") in (1, "success") else None
+    if not f:
+        raise HTTPException(404, "Product not found or without nutrition data")
+    return food_with_usage(upsert_food(f), user)
+
+
+@app.post("/api/foods", tags=["Nutrition"], summary="Create a food by hand")
+def create_food(body: FoodIn):
+    if body.barcode and q1("SELECT id FROM foods WHERE barcode = ?", (body.barcode,)):
+        raise HTTPException(409, "A food with that barcode exists")
+    data = body.model_dump(exclude={"user"})
+    data.update(source="custom", created_by=body.user, updated_at=now())
+    fid = ex(f"INSERT INTO foods({', '.join(data)}) VALUES ({', '.join('?' * len(data))})", list(data.values()))
+    return q1("SELECT * FROM foods WHERE id = ?", (fid,))
+
+
+@app.patch("/api/foods/{food_id}", tags=["Nutrition"], summary="Edit a food")
+def patch_food(food_id: int, body: FoodPatch):
+    if not q1("SELECT id FROM foods WHERE id = ?", (food_id,)):
+        raise HTTPException(404)
+    fields = body.model_dump(exclude_none=True)
+    if fields:
+        fields["updated_at"] = now()
+        ex(f"UPDATE foods SET {', '.join(k + ' = ?' for k in fields)} WHERE id = ?", (*fields.values(), food_id))
+    return q1("SELECT * FROM foods WHERE id = ?", (food_id,))
+
+
+class EntryIn(BaseModel):
+    user: str
+    day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$", description="Local date, YYYY-MM-DD")
+    meal: Meal = "snack"
+    food_id: int
+    grams: float = Field(gt=0, le=5000, description="Grams, or ml for liquids")
+
+
+class EntryPatch(BaseModel):
+    grams: float | None = Field(None, gt=0, le=5000)
+    meal: Meal | None = None
+
+
+class CopyIn(BaseModel):
+    user: str
+    from_day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    to_day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    meal: Meal | None = Field(None, description="Only this meal; all meals if omitted")
+
+
+class Goals(BaseModel):
+    kcal: float | None = Field(None, ge=0, le=10000)
+    protein: float | None = Field(None, ge=0, le=1000)
+    carbs: float | None = Field(None, ge=0, le=2000)
+    fat: float | None = Field(None, ge=0, le=1000)
+
+
+def entry_rows(user, day):
+    return q("""SELECT l.id, l.meal, l.grams, l.food_id, l.source, f.name, f.brand, f.unit, f.kcal, f.protein, f.carbs,
+                       f.fat, f.fiber, f.sugar, f.salt, f.serving_g, f.serving_label
+                FROM food_logs l JOIN foods f ON f.id = l.food_id WHERE l.user = ? AND l.day = ? ORDER BY l.id""",
+             (user, day))
+
+
+def scaled(row):
+    k = row["grams"] / 100
+    return {n: (round(row[n] * k, 1) if row[n] is not None else None) for n in NUTRIENTS}
+
+
+@app.get("/api/nutrition/day", tags=["Nutrition"], summary="One person's food for one day")
+def nutrition_day(user: str, day: str):
+    check_user(user)
+    meals = {m: [] for m in MEALS}
+    totals = dict.fromkeys(NUTRIENTS, 0.0)
+    for r in entry_rows(user, day):
+        s = scaled(r)
+        meals[r["meal"]].append({"id": r["id"], "food_id": r["food_id"], "name": r["name"], "brand": r["brand"],
+                                 "unit": r["unit"], "grams": r["grams"], **s})
+        for n in NUTRIENTS:
+            totals[n] += s[n] or 0
+    goals = q1("SELECT kcal, protein, carbs, fat FROM nutrition_goals WHERE user = ?", (user,)) or {}
+    return {"user": user, "day": day, "meals": meals, "totals": {k: round(v, 1) for k, v in totals.items()}, "goals": goals}
+
+
+@app.post("/api/nutrition/entries", tags=["Nutrition"], summary="Log a food")
+def add_entry(body: EntryIn):
+    check_user(body.user)
+    if not q1("SELECT id FROM foods WHERE id = ?", (body.food_id,)):
+        raise HTTPException(404, "Unknown food")
+    ex("INSERT INTO food_logs(user, day, meal, food_id, grams, logged_at) VALUES (?,?,?,?,?,?)",
+       (body.user, body.day, body.meal, body.food_id, body.grams, now()))
+    return nutrition_day(body.user, body.day)
+
+
+@app.patch("/api/nutrition/entries/{eid}", tags=["Nutrition"], summary="Change grams or meal of a logged food")
+def patch_entry(eid: int, body: EntryPatch):
+    e = q1("SELECT user, day FROM food_logs WHERE id = ?", (eid,))
+    if not e:
+        raise HTTPException(404)
+    for k, v in body.model_dump(exclude_none=True).items():
+        ex(f"UPDATE food_logs SET {k} = ? WHERE id = ?", (v, eid))
+    return nutrition_day(e["user"], e["day"])
+
+
+@app.delete("/api/nutrition/entries/{eid}", tags=["Nutrition"], summary="Remove a logged food")
+def delete_entry(eid: int):
+    e = q1("SELECT user, day FROM food_logs WHERE id = ?", (eid,))
+    if not e:
+        raise HTTPException(404)
+    ex("DELETE FROM food_logs WHERE id = ?", (eid,))
+    return nutrition_day(e["user"], e["day"])
+
+
+@app.post("/api/nutrition/copy", tags=["Nutrition"], summary="Repeat a meal or a whole day")
+def copy_entries(body: CopyIn):
+    check_user(body.user)
+    where, args = "user = ? AND day = ?", [body.user, body.from_day]
+    if body.meal:
+        where += " AND meal = ?"
+        args.append(body.meal)
+    rows = q(f"SELECT meal, food_id, grams FROM food_logs WHERE {where} ORDER BY id", args)
+    with _lock:
+        for r in rows:
+            ex("INSERT INTO food_logs(user, day, meal, food_id, grams, logged_at) VALUES (?,?,?,?,?,?)",
+               (body.user, body.to_day, r["meal"], r["food_id"], r["grams"], now()))
+    return nutrition_day(body.user, body.to_day)
+
+
+@app.get("/api/nutrition/goals", tags=["Nutrition"], response_model=Goals, summary="Daily goals")
+def get_goals(user: str):
+    check_user(user)
+    return q1("SELECT kcal, protein, carbs, fat FROM nutrition_goals WHERE user = ?", (user,)) or {}
+
+
+@app.put("/api/nutrition/goals", tags=["Nutrition"], response_model=Goals, summary="Set daily goals")
+def put_goals(user: str, body: Goals):
+    check_user(user)
+    ex("""INSERT INTO nutrition_goals(user, kcal, protein, carbs, fat) VALUES (?,?,?,?,?)
+          ON CONFLICT(user) DO UPDATE SET kcal = excluded.kcal, protein = excluded.protein,
+                                          carbs = excluded.carbs, fat = excluded.fat""",
+       (user, body.kcal, body.protein, body.carbs, body.fat))
+    return get_goals(user)
+
+
+@app.get("/api/nutrition/history", tags=["Nutrition"], summary="Daily totals over a period")
+def nutrition_history(user: str, days: int = 30):
+    """Totals per logged day for the last `days` days (by the date the food was logged for), oldest first."""
+    check_user(user)
+    since = (datetime.now(UTC).astimezone() - timedelta(days=days)).date().isoformat()
+    rows = q("""SELECT l.day, SUM(f.kcal * l.grams / 100) AS kcal, SUM(f.protein * l.grams / 100) AS protein,
+                       SUM(f.carbs * l.grams / 100) AS carbs, SUM(f.fat * l.grams / 100) AS fat
+                FROM food_logs l JOIN foods f ON f.id = l.food_id WHERE l.user = ? AND l.day >= ?
+                GROUP BY l.day ORDER BY l.day""", (user, since))
+    return [{k: (round(v, 1) if isinstance(v, float) else v) for k, v in r.items()} for r in rows]

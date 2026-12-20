@@ -57,7 +57,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install -q -r gym/requirements.txt playwright && python -m playwright install --with-deps chromium
+        run: pip install -q -r gym/requirements.txt playwright "python-barcode[images]" && python -m playwright install --with-deps chromium
       - name: End-to-end
         run: python tests/e2e.py --shots /tmp/shots
       - name: Screenshots

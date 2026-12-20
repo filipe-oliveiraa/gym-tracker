@@ -302,3 +302,100 @@ def test_import_unilateral(client):
     info = next(e for e in exp["exercises"] if e["name"] == "Cossack Squat")
     assert info["unilateral"] is True and info["weight_mode"] == "each"
     assert exp["workouts"][0]["exercises"][0]["sets"] == [{"weight": 8, "reps": 6, "reps_r": 5}]
+
+
+# ---------- nutrition ----------
+
+OFF_YOGURT = {"status": 1, "product": {"code": "5601234567890", "product_name_pt": "Iogurte grego natural",
+              "brands": "Marca X, Outra", "product_quantity_unit": "g", "serving_quantity": "125",
+              "serving_size": "1 pot (125 g)",
+              "nutriments": {"energy-kcal_100g": 97, "proteins_100g": 9, "carbohydrates_100g": 4,
+                             "fat_100g": 5, "sugars_100g": 4, "salt_100g": 0.1}}}
+
+
+@pytest.fixture()
+def off(client, monkeypatch):
+    from app import main
+    calls = []
+
+    def fake(url):
+        calls.append(url)
+        if "product/5601234567890" in url:
+            return OFF_YOGURT
+        if "search.pl" in url:
+            return {"products": [OFF_YOGURT["product"],
+                                 {"code": "123456789", "product_name": "No nutrition", "nutriments": {}},
+                                 {"code": "5609999999999", "product_name": "Leite meio gordo", "product_quantity_unit": "ml",
+                                  "nutriments": {"energy_100g": 196.6, "proteins_100g": 3.2, "carbohydrates_100g": 4.8,
+                                                 "fat_100g": 1.6}}]}
+        if "product/" in url:
+            return {"status": 0}
+        raise OSError("offline")
+    monkeypatch.setattr(main, "off_get_json", fake)
+    return calls
+
+
+def test_barcode_lookup_caches(client, off):
+    f = client.get("/api/foods/barcode/5601234567890").json()
+    assert f["name"] == "Iogurte grego natural" and f["brand"] == "Marca X" and f["kcal"] == 97 and f["serving_g"] == 125
+    assert client.get("/api/foods/barcode/5601234567890").json()["id"] == f["id"]
+    assert len(off) == 1  # second time from the local cache
+    assert client.get("/api/foods/barcode/4000000000000").status_code == 404
+    assert client.get("/api/foods/barcode/12ab").status_code == 422
+
+
+def test_online_search_and_kj_conversion(client, off):
+    hits = client.get("/api/foods", params={"q": "leite", "online": True, "user": "Filipe"}).json()
+    milk = next(h for h in hits if h["name"] == "Leite meio gordo")
+    assert milk["unit"] == "ml" and milk["kcal"] == 47.0
+    assert all(h["name"] != "No nutrition" for h in hits)
+    local = client.get("/api/foods", params={"q": "iogurte"}).json()  # cached by the online search
+    assert local[0]["barcode"] == "5601234567890"
+
+
+def test_log_day_totals_goals_copy(client, off):
+    yog = client.get("/api/foods/barcode/5601234567890").json()
+    own = client.post("/api/foods", json={"name": "Marmita frango e arroz", "kcal": 150, "protein": 14, "carbs": 18,
+                                          "fat": 2, "serving_g": 400, "user": "Filipe"}).json()
+    d = "2026-12-20"
+    client.post("/api/nutrition/entries", json={"user": "Filipe", "day": d, "meal": "breakfast", "food_id": yog["id"],
+                                                "grams": 250})
+    day = client.post("/api/nutrition/entries", json={"user": "Filipe", "day": d, "meal": "lunch", "food_id": own["id"],
+                                                     "grams": 400}).json()
+    assert day["meals"]["breakfast"][0]["kcal"] == 242.5 and day["meals"]["lunch"][0]["protein"] == 56
+    assert day["totals"]["kcal"] == 842.5 and day["totals"]["protein"] == 78.5
+    assert client.get("/api/nutrition/day", params={"user": "Sofia", "day": d}).json()["totals"]["kcal"] == 0
+    client.put("/api/nutrition/goals", params={"user": "Filipe"}, json={"kcal": 2600, "protein": 160, "carbs": 300, "fat": 80})
+    assert client.get("/api/nutrition/day", params={"user": "Filipe", "day": d}).json()["goals"]["protein"] == 160
+    eid = day["meals"]["lunch"][0]["id"]
+    day = client.patch(f"/api/nutrition/entries/{eid}", json={"grams": 200, "meal": "dinner"}).json()
+    assert day["meals"]["lunch"] == [] and day["meals"]["dinner"][0]["kcal"] == 300
+    nxt = client.post("/api/nutrition/copy", json={"user": "Filipe", "from_day": d, "to_day": "2026-12-21",
+                                                   "meal": "breakfast"}).json()
+    assert len(nxt["meals"]["breakfast"]) == 1 and nxt["meals"]["dinner"] == []
+    recent = client.get("/api/foods", params={"user": "Filipe"}).json()
+    assert recent[0]["id"] in (yog["id"], own["id"]) and recent[0]["times"] >= 1 and recent[0]["last_grams"]
+    client.delete(f"/api/nutrition/entries/{eid}")
+    assert client.get("/api/nutrition/day", params={"user": "Filipe", "day": d}).json()["meals"]["dinner"] == []
+
+
+def test_food_validation_and_hand_made_wins(client, off):
+    assert client.post("/api/foods", json={"name": "X", "kcal": 1000}).status_code == 422
+    own = client.post("/api/foods", json={"name": "My yogurt", "kcal": 90, "barcode": "5601234567890"}).json()
+    assert client.post("/api/foods", json={"name": "Dup", "kcal": 1, "barcode": "5601234567890"}).status_code == 409
+    # a refresh from Open Food Facts never overwrites a food made by hand
+    assert client.get("/api/foods/barcode/5601234567890", params={"refresh": True}).json()["name"] == "My yogurt"
+    assert client.patch(f"/api/foods/{own['id']}", json={"kcal": 95}).json()["kcal"] == 95
+    assert client.post("/api/nutrition/entries", json={"user": "Filipe", "day": "2026-1-1", "food_id": own["id"],
+                                                       "grams": 10}).status_code == 422
+
+
+def test_offline_barcode_is_a_clear_error(client, off):
+    assert client.get("/api/foods/barcode/7000000000000").status_code == 404
+    from app import main
+
+    def down(url):
+        raise OSError("offline")
+    main.off_get_json = down
+    r = client.get("/api/foods/barcode/7000000000001")
+    assert r.status_code == 502 and "Open Food Facts" in r.json()["detail"]
