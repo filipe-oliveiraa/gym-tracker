@@ -38,7 +38,8 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 ## 4. Gotchas
 - `location.hash` set to the current hash does not fire `hashchange`: call `route()` directly.
 - iOS Safari only gives a decimal keypad with `inputmode="decimal"`, and it shows a comma in PT locale.
-- No service worker: it requires HTTPS and the app is served over HTTP on the tailnet.
+- HTTPS only exists when the add-on has its own Tailscale node (`run.sh`); the plain `http://<pi>:8099` path must keep working, so features that need a secure context (camera, service worker) need a fallback or a clear message there.
+- The add-on runs with the default init (tini) because `run.sh` starts `tailscaled` in the background; do not set `init: false`.
 - GHCR packages are created private on first push; Filipe made `gym-tracker-aarch64` public once. A new image name would need the same.
 - Supervisor caches images by version: a changed image under the same version does nothing on the Pi. Releases always bump.
 - Force a release without feat/fix commits: Actions > CI > Run workflow > bump. The release job's push to `main` fails if someone pushed meanwhile; the next run releases both.

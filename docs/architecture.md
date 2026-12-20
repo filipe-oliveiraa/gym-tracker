@@ -20,7 +20,8 @@ GitHub: filipe-oliveiraa/gym-tracker ── CI ──▶ ghcr.io/filipe-oliveira
 |---|---|
 | `repository.yaml` | Makes the repo an HA add-on repository |
 | `gym/config.yaml` | Add-on definition: version, image, ingress, port 8099, options, backup hooks |
-| `gym/Dockerfile` | `python:3.12-alpine`, tzdata, FastAPI, uvicorn; healthcheck `/healthz` |
+| `gym/Dockerfile` | `python:3.12-alpine`, tzdata, jq, tailscale, FastAPI, uvicorn; healthcheck `/healthz` |
+| `gym/run.sh` | Entrypoint: optional Tailscale node + HTTPS, then uvicorn |
 | `gym/app/main.py` | API and page serving (gzip, long cache for `/static`, version stamped into asset URLs) |
 | `gym/app/db.py` | Schema, seed exercises, versioned migrations (`PRAGMA user_version`) |
 | `gym/app/backup.py` | Pre-backup checkpoint and snapshot |
@@ -40,6 +41,7 @@ Users are plain names from the add-on options, stored as text on rows. Renaming 
 - One uvicorn worker, one SQLite connection behind a lock. Plenty for two people.
 - Backups: `backup_pre` runs `python -m app.backup` (WAL checkpoint, then `gym-snapshot.db` via the SQLite backup API). `*.db-wal`, `*.db-shm`, `*.tmp` are excluded. If a restored `gym.db` is ever damaged, the same backup also holds `gym-snapshot.db`; copying it over `gym.db` needs access to the add-on's data folder (Advanced SSH with protection mode off, or a small restore option added to the app). Not built yet: see backlog.
 - Container: the Supervisor runs the image as an add-on container (`python:3.12-alpine`, one uvicorn process). The image HEALTHCHECK calls `/healthz` every 60 s; with "Watchdog" on, the Supervisor restarts the add-on when it turns unhealthy. Only `/data` persists; replacing the image keeps it.
+- HTTPS (optional, needs a Tailscale auth key in the add-on options): `run.sh` starts `tailscaled` in userspace mode (no TUN, no extra privileges, state in `/data/tailscale`), logs in as node `gym` with `tag:gym`, and `tailscale serve` proxies `https://gym.<tailnet>.ts.net` (443, Tailscale certificate) to the app. No Funnel. The tailnet policy limits `tag:gym` to members on 443. `/api/config` returns `https_url` and Home links to it when opened over HTTP. Without a key the add-on behaves as before.
 - Network: no auth on port 8099 (tailnet and home LAN). Ingress is protected by HA login.
 - No service worker: it needs HTTPS and the app is served over plain HTTP on the tailnet. Offline tolerance comes from the outbox in `app.js` instead.
 
@@ -49,6 +51,7 @@ See `api.md`. `/api/openapi.json` adds a `servers` entry with the ingress prefix
 ## CI/CD
 `.github/workflows/ci.yaml`, on every push and PR:
 1. `test`: ruff (pinned), `node --check`, pytest (API, migrations, OpenAPI drift, release logic), HA add-on linter, warning for non-Conventional commit subjects.
-2. `e2e`: Playwright Chromium, `tests/e2e.py`, screenshots uploaded as an artifact.
-3. `release` (main only, after both; also manual with a forced bump): `tools/release.py` reads commits since the last `v*` tag and picks the bump (`feat` minor, `fix`/`perf` patch, `!`/`BREAKING CHANGE` major, minor while 0.x). If there is one: build linux/arm64 and push `:<version>` and `:latest` to GHCR, then commit `chore(release): vX.Y.Z [skip ci]` with the new `config.yaml` version and generated CHANGELOG section, tag `vX.Y.Z`, create the GitHub release. The bot's push does not trigger CI again.
+2. `container`: builds the image (amd64) and checks it starts with no Tailscale key and with a bad one (the app must still serve).
+3. `e2e`: Playwright Chromium, `tests/e2e.py`, screenshots uploaded as an artifact.
+4. `release` (main only, after the others; also manual with a forced bump): `tools/release.py` reads commits since the last `v*` tag and picks the bump (`feat` minor, `fix`/`perf` patch, `!`/`BREAKING CHANGE` major, minor while 0.x). If there is one: build linux/arm64 and push `:<version>` and `:latest` to GHCR, then commit `chore(release): vX.Y.Z [skip ci]` with the new `config.yaml` version and generated CHANGELOG section, tag `vX.Y.Z`, create the GitHub release. The bot's push does not trigger CI again.
 Version tags start at v0.1.0; `gym/config.yaml` on `main` is always the released version, which is what Home Assistant reads.

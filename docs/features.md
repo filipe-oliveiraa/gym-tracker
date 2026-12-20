@@ -2,6 +2,9 @@
 
 What the app does today, from the user's side. Keep this in sync with every release.
 
+## Access
+- Over Tailscale with HTTPS at `https://gym.<tailnet>.ts.net` once the add-on has a Tailscale key (runbook), otherwise `http://<pi>:8099`. Home shows a link to the secure address when you open the plain one.
+
 ## People
 - Profiles from the add-on option `users` (default Filipe, Sofia). Each person only sees their own workouts, routines and records. Exercises are shared.
 - On the direct port you pick a profile once per phone ("Switch person" on Home). Under the HA "Gym" panel the profile is taken from the logged-in HA user.
