@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+### Features
+- Weight per dumbbell or per side, and unilateral exercises with left and right reps
+
 ## 0.4.0
 ### Features
 - add-on watchdog restarts the app if it stops answering
