@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0
+### Features
+- RIR per set (target and actual, routine plans like 2 2 0 0 0), drop sets to failure, exercise menu
+
 ## 0.11.0
 ### Features
 - Warm-up sets, supersets done in rounds, a note per exercise, and a typo warning on weights
