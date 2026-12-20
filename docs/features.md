@@ -16,6 +16,10 @@ What the app does today, from the user's side. Keep this in sync with every rele
 - Tap the circle to complete a set. That starts the rest timer and checks for records. Sets that are never ticked are dropped when the workout is finished.
 - The next set to do has a blue ring. After a tick the page scrolls to it when it is in the next exercise or off screen. When every set is ticked, Finish pulses.
 - Changing a set's weight or reps also changes the later unticked sets that still had the old value (80 to 82.5 on set 1 moves sets 2 and 3). Sets you already changed keep their value.
+- **Warm-up sets**: tap a set's number to mark it W (yellow); tap again to undo. Warm-ups never count for records or volume, and they come back as warm-ups next time.
+- **Supersets**: "Superset with next" links an exercise to the one below (a blue rail and "Superset" label). The next-set ring then goes round by round (set 1 of each, then set 2 of each); there is no rest between exercises of a round ("Now Triceps Pushdown"), the rest starts after the round. "Unlink superset" undoes it.
+- **Note per exercise** (under the sets): seat height, grip, how it felt. Next time it shows as "Last note" and in the placeholder.
+- **Typo warning**: a weight more than 1.5× (and 10 kg above) your best for that exercise shows "82 kg is 3× your best (27.5). Typo?" without stopping you.
 - Rest over while the phone is locked or you are in another app: a Home Assistant notification ("Rest over. Next: Bench Press, set 2, 82.5 × 8"), time-sensitive so it breaks through Focus. Coming back to the app cancels it.
 - Rest timer: starts on every tick, shows what comes next ("Next: Bench Press, set 2, 82.5 × 8"), plus/minus 15 s, skip, beeps when it ends (and vibrates where the browser allows), survives reloads. Its length per exercise is the routine's value (default 120 s) until you adjust it with plus/minus 15: the app then remembers your length for that exercise on that phone.
 - Screen stays on while a workout is open (Safari 16.4+).

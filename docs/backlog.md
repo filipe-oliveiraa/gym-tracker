@@ -1,8 +1,7 @@
 # Backlog
 
 ## Next
-- Warm-up sets (excluded from records and volume), supersets, per-set notes.
-- Soft outlier warning when a weight is far above your best (no dialog).
+- RIR per set with a target per exercise, drop sets (in progress).
 - Import Filipe's old notes as history (needs the notes; write a one-off parser and import through the API).
 - Warm-up sets: mark a set as warm-up so it never counts for records or volume.
 - Supersets: group two exercises and alternate, with one rest timer.
@@ -19,6 +18,7 @@
 - Reorder exercises inside a workout.
 
 ## Done
+- Warm-up sets, supersets, notes per exercise, typo warning on weights.
 - Rest push through HA; HTTPS as default address; label check and edit food; food exports; no red over goals.
 - Food tracking: Open Food Facts barcodes and search, hand-made foods, meals, goals, repeat yesterday.
 - HTTPS through the add-on's own Tailscale node.

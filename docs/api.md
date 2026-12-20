@@ -9,7 +9,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | Format | JSON in and out, except `/api/export.csv` |
 | Times | ISO 8601. Stored and returned in UTC. Input without a timezone is read as the Pi's local time (Europe/Lisbon) |
 | Units | kg, as the exercise's `weight_mode` says (`total`, or `each` = per dumbbell/side). `weight: 0` means bodyweight. Unilateral exercises (`unilateral: 1`) use `reps` for the left side and `reps_r` for the right |
-| Versioning | `info.version` in the schema (now 1.4.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
+| Versioning | `info.version` in the schema (now 1.5.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
 | Rate limits, pagination | None, except `limit`/`offset` on `GET /api/workouts` |
 
 ## Errors
@@ -38,9 +38,10 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | `PATCH /api/workouts/{id}` `{"name"?, "notes"?, "finish"?}` | Rename, notes, or finish (drops unticked sets; an empty workout is deleted and returns `{"deleted": true}`) |
 | `DELETE /api/workouts/{id}` | Deletes the workout and its sets |
 | `POST /api/workouts/{id}/exercises` `{"exercise_id"}` | Adds an exercise with as many sets as last time, pre-filled |
+| `PATCH /api/workouts/{id}/exercises/{exercise_id}` `{"note"?, "superset_next"?}` | Note for this exercise in this workout (shown next time as `last_note`); `superset_next: true` links it with the next exercise (same `superset` value), `false` unlinks |
 | `DELETE /api/workouts/{id}/exercises/{exercise_id}` | Removes the exercise and its sets from the workout |
 | `POST /api/sets` `{"workout_id", "exercise_id"}` | Adds a set copied from the previous one |
-| `PATCH /api/sets/{id}` `{"weight"?, "reps"?, "reps_r"?, "done"?}` | Updates a set. Idempotent (the app re-sends it after a dropped connection). Returns `{"set", "prs"}` where `prs` lists records beaten: `weight`, `e1rm`, `reps` |
+| `PATCH /api/sets/{id}` `{"weight"?, "reps"?, "reps_r"?, "kind"?, "done"?}` (`kind`: `normal` or `warmup`; warm-ups never count for records or volume) | Updates a set. Idempotent (the app re-sends it after a dropped connection). Returns `{"set", "prs"}` where `prs` lists records beaten: `weight`, `e1rm`, `reps` |
 | `DELETE /api/sets/{id}` | Deletes a set |
 | `POST /api/rest/push` `{"user", "end_ms", "label"}` / `DELETE /api/rest/push?user=` | Schedule or cancel the HA push for the end of a rest (one per person; `scheduled: false` without a notify service in the add-on options) |
 
