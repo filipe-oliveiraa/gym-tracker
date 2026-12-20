@@ -1655,6 +1655,28 @@
         "title": "RoutineItem",
         "type": "object"
       },
+      "RoutineOrder": {
+        "properties": {
+          "ids": {
+            "description": "All of this person's routine ids, in the new order (= rotation order)",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "ids"
+        ],
+        "title": "RoutineOrder",
+        "type": "object"
+      },
       "SetIn": {
         "properties": {
           "drop_after": {
@@ -2013,7 +2035,7 @@
   "info": {
     "description": "Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
     "title": "Gym Tracker API",
-    "version": "1.10.0"
+    "version": "1.11.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3575,6 +3597,45 @@
           }
         },
         "summary": "Create Routine",
+        "tags": [
+          "Routines"
+        ]
+      }
+    },
+    "/api/routines/order": {
+      "put": {
+        "operationId": "order_routines_api_routines_order_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutineOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reorder routines (the rotation follows this order)",
         "tags": [
           "Routines"
         ]

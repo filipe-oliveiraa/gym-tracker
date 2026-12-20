@@ -725,3 +725,13 @@ def test_log_a_workout_on_a_past_day(client):
     assert end - start == timedelta(minutes=75)                    # not "26 hours"
     tomorrow = (date.today() + timedelta(days=1)).isoformat()
     assert client.post("/api/workouts", json={"user": "Filipe", "day": tomorrow}).status_code == 422
+
+
+
+def test_reorder_routines_sets_rotation(client):
+    ids = [client.post("/api/routines", json={"user": "Filipe", "name": n}).json()["id"] for n in ("Push", "Pull", "Legs")]
+    assert [r["name"] for r in client.get("/api/routines", params={"user": "Filipe"}).json()] == ["Push", "Pull", "Legs"]
+    r = client.put("/api/routines/order", json={"user": "Filipe", "ids": [ids[2], ids[0], ids[1]]}).json()
+    assert [x["name"] for x in r] == ["Legs", "Push", "Pull"]
+    assert client.put("/api/routines/order", json={"user": "Filipe", "ids": ids[:2]}).status_code == 422
+    assert client.put("/api/routines/order", json={"user": "Sofia", "ids": ids}).status_code == 422

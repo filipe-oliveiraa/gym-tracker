@@ -208,6 +208,24 @@ def main():
             page.get_by_role("button", name="Discard workout").click()
             expect(page.get_by_role("button", name="Start empty workout")).to_be_visible()
 
+            # Routines live under Train: create one, it becomes the suggested next workout
+            page.locator('#tabs a[data-tab="train"]').click()
+            page.get_by_role("link", name="New routine").click()
+            page.locator("#rname").fill("Push")
+            page.get_by_role("button", name="Add exercise").click()
+            page.locator("#ex-q").fill("Bench Press")
+            page.locator(".pick", has_text="Bench Press").first.click()
+            page.locator("details.rx [data-plan]").fill("2 0")
+            page.get_by_role("button", name="Save routine").click()
+            expect(page.locator("#view")).to_contain_text("1 exercise")
+            shot("routines")
+            page.get_by_role("link", name="‹ Train").click()
+            page.get_by_role("button", name="Start Push").click()
+            expect(page.locator("section.ex", has_text="Bench Press")).to_be_visible()
+            page.once("dialog", lambda d: d.accept())
+            page.get_by_role("button", name="Discard workout").click()
+            expect(page.get_by_role("button", name="Start empty workout")).to_be_visible()
+
             # Machines: name two cable towers on the exercise, then pick one inside a workout
             page.locator('#tabs a[data-tab="progress"]').click()
             page.get_by_role("tab", name="Exercises").click()

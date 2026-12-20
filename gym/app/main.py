@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "1.10.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "1.11.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 TAGS = [
     {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
     {"name": "Exercises", "description": "Shared exercise catalogue and per-person statistics."},
@@ -416,9 +416,27 @@ def save_items(rid, items):
 def create_routine(body: RoutineIn):
     check_user(body.user)
     with _lock:
-        rid = ex("INSERT INTO routines(user, name) VALUES (?,?)", (body.user, body.name.strip()))
+        last = q1("SELECT COALESCE(MAX(position), -1) + 1 AS p FROM routines WHERE user = ?", (body.user,))["p"]
+        rid = ex("INSERT INTO routines(user, name, position) VALUES (?,?,?)", (body.user, body.name.strip(), last))
         save_items(rid, body.items)
     return routine_full(rid)
+
+
+class RoutineOrder(BaseModel):
+    user: str
+    ids: list[int] = Field(description="All of this person's routine ids, in the new order (= rotation order)")
+
+
+@app.put("/api/routines/order", tags=["Routines"], summary="Reorder routines (the rotation follows this order)")
+def order_routines(body: RoutineOrder):
+    check_user(body.user)
+    mine = {r["id"] for r in q("SELECT id FROM routines WHERE user = ?", (body.user,))}
+    if set(body.ids) != mine or len(body.ids) != len(mine):
+        raise HTTPException(422, "Send every routine of this person exactly once")
+    with _lock:
+        for pos, rid in enumerate(body.ids):
+            ex("UPDATE routines SET position = ? WHERE id = ?", (pos, rid))
+    return list_routines(body.user)
 
 
 @app.put("/api/routines/{rid}", tags=["Routines"])

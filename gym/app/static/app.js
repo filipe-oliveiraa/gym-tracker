@@ -363,14 +363,14 @@ async function viewHome() {
       : next ? `${today.length ? `<a class="item" href="#/workout/${today[0].id}" style="margin-bottom:12px"><div class="item-title">Done today: ${esc(today.map((w) => w.name).join(", "))}</div>
         <div class="item-sub">${sumOf(today, "sets")} set${sumOf(today, "sets") === 1 ? "" : "s"}, ${kg(sumOf(today, "volume"))} lifted</div></a>` : ""}`
         +  `<div class="next-card"><div><div class="small muted">Next workout</div><div class="item-title" style="font-size:22px">${esc(next.name)}</div>
-        <div class="item-sub">${esc(next.items.map((i) => i.name).join(", "))}</div></div>
+        <div class="item-sub">${next.items.length} exercise${next.items.length === 1 ? "" : "s"}</div></div>
         <button class="btn btn-primary btn-block btn-big" data-routine="${next.id}" style="margin-top:12px">Start ${esc(next.name)}</button>
         <a class="btn-link" href="#/train" style="display:inline-block;margin-top:10px">Other workout</a></div>`
       : today.length ? `<a class="item" href="#/workout/${today[0].id}"><div class="item-title">Done today: ${esc(today[0].name)}</div>
         <div class="item-sub">${today[0].sets} set${today[0].sets === 1 ? "" : "s"}, ${kg(today[0].volume)} lifted</div></a>`
       : `<a class="btn btn-primary btn-block btn-big" href="#/train">Go to Train</a>`}
     ${food ? `<h2 class="spread"><span>Food today</span><a class="btn-link small" href="#/food">Open</a></h2>
-      <a href="#/food" class="home-macros" aria-label="Food today">${macroBlock(food.totals, food.goals || {})}</a>` : ""}
+      <a href="#/food" class="home-macros" aria-label="Food today">${macroMini(food.totals, food.goals || {})}</a>` : ""}
     <h2>This week</h2>
     <div class="figures"><div class="figure"><b>${sum.week}</b><span class="small muted">workouts in the last 7 days</span></div>
       <div class="figure"><b>${sum.total}</b><span class="small muted">workouts logged</span></div></div>
@@ -405,19 +405,21 @@ async function viewTrain(dayArg) {
         <div class="small">Started at ${fmtTime(active.started_at)}</div></a>` : ""}
     ${onDay.length ? `<h2>${isToday ? "Done today" : "Done this day"}</h2><div class="list">${onDay.map((w) => `<a class="item" href="#/workout/${w.id}">
         <div class="spread"><span class="item-title">${esc(w.name)}</span><span class="small muted">${fmtTime(w.started_at)}</span></div>
-        <div class="item-sub">${dur(mins(w.started_at, w.ended_at))}, ${w.sets} set${w.sets === 1 ? "" : "s"}, ${kg(w.volume)} lifted</div>
-        <div class="small" style="margin-top:4px">${esc(w.exercise_names.join(", "))}</div></a>`).join("")}</div>`
+        <div class="item-sub">${dur(mins(w.started_at, w.ended_at))}, ${w.sets} set${w.sets === 1 ? "" : "s"}, ${kg(w.volume)} lifted</div></a>`).join("")}</div>`
       : !isToday ? `<p class="muted" style="margin-top:18px">Rest day. Nothing logged on this day.</p>` : ""}
     ${!active ? `<h2>${isToday ? "Start a workout" : "Forgot to log one? Add it to this day"}</h2>
-      ${routines.length ? `<div class="list">${routines.map((r) => `<div class="item spread${next && r.id === next.id ? " is-next" : ""}"><div>
-          <div class="item-title">${esc(r.name)}${next && r.id === next.id ? ` <span class="chip">Next</span>` : ""}</div>
-          <div class="item-sub">${esc(r.items.map((i) => i.name).join(", ")) || "No exercises yet"}</div></div>
-          <button class="btn btn-sm ${next && r.id === next.id ? "btn-primary" : ""}" data-routine="${r.id}" aria-label="Start ${esc(r.name)}">Start</button></div>`).join("")}</div>`
+      ${routines.length ? `${next ? `<div class="next-card"><div class="small muted">Next in your rotation</div>
+          <div class="spread" style="margin-top:2px"><span class="item-title" style="font-size:22px">${esc(next.name)}</span>
+            <span class="small muted">${next.items.length} exercise${next.items.length === 1 ? "" : "s"}</span></div>
+          <button class="btn btn-primary btn-block btn-big" data-routine="${next.id}" style="margin-top:12px" aria-label="Start ${esc(next.name)}">Start ${esc(next.name)}</button></div>` : ""}
+        <div class="list" style="margin-top:12px">${routines.filter((r) => !next || r.id !== next.id).map((r) => `<div class="routine-row">
+          <details><summary><span class="item-title">${esc(r.name)}</span> <span class="small muted">${r.items.length} exercise${r.items.length === 1 ? "" : "s"}</span></summary>
+            <div class="item-sub" style="margin-top:4px">${esc(r.items.map((i) => i.name).join(", ")) || "No exercises yet"}</div></details>
+          <button class="btn btn-sm" data-routine="${r.id}" aria-label="Start ${esc(r.name)}">Start</button></div>`).join("")}</div>`
         : `<p class="muted">Save your usual sessions (Push, Pull, Legs) as routines: every set then opens with last time's weights.</p>`}
       <button class="btn btn-block" data-start style="margin-top:12px">${isToday ? "Start empty workout" : "Empty workout on this day"}</button>` : ""}
     ${!isToday ? `<a class="btn-link" href="#/train" style="display:inline-block;margin-top:18px">Back to today</a>` : ""}
-    <h2>Routines</h2>
-    <div class="row"><a class="btn btn-sm" href="#/routines">Edit routines</a><a class="btn btn-sm" href="#/routine/new">New routine</a></div>`;
+    <div class="row" style="margin-top:22px"><a class="btn-link" href="#/routines">Edit routines</a><a class="btn-link" href="#/routine/new">New routine</a></div>`;
   view.onclick = (ev) => {
     const b = ev.target.closest("button");
     if (!b) return;
@@ -863,36 +865,58 @@ async function viewExercise(id) {
   };
 }
 
+// Routines manager: the "back office" of Train. Order here is the rotation order Home and Train follow.
 async function viewRoutines() {
-  const list = await api(`routines?user=${U()}`);
-  view.innerHTML = `<div class="spread"><h1>Routines</h1><a class="btn btn-sm btn-primary" href="#/routine/new">New routine</a></div>` +
-    (list.length ? `<div class="list">` + list.map((r) => `<a class="item" href="#/routine/${r.id}"><div class="item-title">${esc(r.name)}</div>
-      <div class="item-sub">${r.items.map((i) => `${esc(i.name)} ${i.sets}×${i.reps}${i.rir_plan ? ` RIR ${i.rir_plan.replaceAll(",", " ")}` : ""}`).join(", ") || "No exercises yet"}</div></a>`).join("") + `</div>`
-      : `<p class="muted">A routine is a saved session. Start it from Home and every set comes pre-filled with last time's weights.</p>`);
+  let list = await api(`routines?user=${U()}`);
+  const render = () => {
+    view.innerHTML = `<a href="#/train" class="btn-link" style="display:inline-flex">‹ Train</a>
+      <div class="spread"><h1>Routines</h1><a class="btn btn-sm btn-primary" href="#/routine/new">New routine</a></div>
+      ${list.length ? `<p class="small muted" style="margin-top:-6px">This order is your rotation: after the last one done, the next is suggested.</p>
+        <div class="list">${list.map((r, i) => `<div class="routine-row" style="align-items:center">
+          <a href="#/routine/${r.id}" style="flex:1;min-width:0;min-height:var(--tap);display:flex;align-items:center;gap:8px">
+            <span class="item-title">${esc(r.name)}</span><span class="small muted">${r.items.length} exercise${r.items.length === 1 ? "" : "s"}</span><span class="muted" style="margin-left:auto">›</span></a>
+          <button class="icon-btn" data-up="${i}" aria-label="Move ${esc(r.name)} up" ${i ? "" : "disabled"}>↑</button>
+          <button class="icon-btn" data-down="${i}" aria-label="Move ${esc(r.name)} down" ${i < list.length - 1 ? "" : "disabled"}>↓</button></div>`).join("")}</div>`
+      : `<p class="muted">A routine is a saved session (Push, Pull, Legs). Start it from Train and every set opens with last time's weights.</p>`}`;
+  };
+  render();
+  view.onclick = async (ev) => {
+    const b = ev.target.closest("button");
+    if (!b || (!b.dataset.up && !b.dataset.down)) return;
+    const i = Number(b.dataset.up ?? b.dataset.down), j = b.dataset.up ? i - 1 : i + 1;
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    render();
+    try { list = await api("routines/order", { method: "PUT", body: { user: S.user, ids: list.map((r) => r.id) } }); }
+    catch (e) { fail(e); list = await api(`routines?user=${U()}`); render(); }
+  };
 }
 
 async function viewRoutine(id) {
   let r = { name: "", items: [] };
+  const open = new Set();  // exercises expanded for editing; the rest stay one line
   if (id !== "new") r = (await api(`routines?user=${U()}`)).find((x) => x.id == id) || r;
   const render = () => {
     view.innerHTML = `
-      <a href="#/routines" class="btn-link" style="display:inline-flex">Routines</a>
+      <a href="#/routines" class="btn-link" style="display:inline-flex">‹ Routines</a>
       <h1>${id === "new" ? "New routine" : "Edit routine"}</h1>
       <label class="field">Name<input id="rname" placeholder="Push, Pull, Legs, Upper..." value="${esc(r.name)}"></label>
       <h2>Exercises</h2><div class="list">
-      ${r.items.map((it, i) => `<div class="item" data-i="${i}">
-        <div class="spread"><span class="item-title">${esc(it.name)}</span><div class="row">
-          <button class="icon-btn" data-up="${i}" aria-label="Move up">↑</button><button class="icon-btn" data-down="${i}" aria-label="Move down">↓</button>
-          <button class="icon-btn" data-rm="${i}" aria-label="Remove">✕</button></div></div>
+      ${r.items.map((it, i) => `<details class="item rx" data-i="${i}" ${open.has(i) ? "open" : ""}>
+        <summary class="spread"><span><span class="item-title">${esc(it.name)}</span>
+          <span class="small muted">${it.sets} sets${it.rir_plan ? `, RIR ${esc(it.rir_plan.replaceAll(",", " "))}` : ""}, rest ${it.rest_s}s</span></span><span class="muted">›</span></summary>
         <div class="row" style="margin-top:8px">
           <label class="field" style="flex:1">Sets<input inputmode="numeric" pattern="[0-9]*" data-k="sets" value="${it.sets}"></label>
           <label class="field" style="flex:1">Reps<input inputmode="numeric" pattern="[0-9]*" data-k="reps" value="${it.reps}"></label>
           <label class="field" style="flex:1">Rest, sec<input inputmode="numeric" pattern="[0-9]*" data-k="rest_s" value="${it.rest_s}"></label>
         </div>
-        <label class="field" style="margin-top:8px">RIR per set (optional)<input data-plan inputmode="numeric" placeholder="e.g. 2 2 0 0 0, or one number for all" value="${esc((it.rir_plan || "").replaceAll(",", " "))}"></label></div>`).join("")}</div>
+        <label class="field" style="margin-top:8px">RIR per set (optional)<input data-plan inputmode="numeric" placeholder="e.g. 2 2 0 0 0, or one number for all" value="${esc((it.rir_plan || "").replaceAll(",", " "))}"></label>
+        <div class="row" style="margin-top:8px"><button class="btn btn-sm" data-up="${i}" aria-label="Move up">↑ Up</button><button class="btn btn-sm" data-down="${i}" aria-label="Move down">↓ Down</button>
+          <button class="btn btn-sm btn-danger" data-rm="${i}" aria-label="Remove">Remove</button></div></details>`).join("")}</div>
       <button class="btn btn-block" data-add style="margin-top:12px">Add exercise</button>
       <button class="btn btn-primary btn-block btn-big" data-save style="margin-top:22px">Save routine</button>
       ${id !== "new" ? `<button class="btn btn-danger btn-block" data-delete style="margin-top:12px">Delete routine</button>` : ""}`;
+    view.querySelectorAll("details.rx").forEach((d) => { d.ontoggle = () => (d.open ? open.add(+d.dataset.i) : open.delete(+d.dataset.i)); });
   };
   render();
   view.oninput = (ev) => {
@@ -904,14 +928,14 @@ async function viewRoutine(id) {
   view.onclick = async (ev) => {
     const b = ev.target.closest("button");
     if (!b) return;
-    const swap = (i, j) => { if (j < 0 || j >= r.items.length) return; [r.items[i], r.items[j]] = [r.items[j], r.items[i]]; render(); };
+    const swap = (i, j) => { if (j < 0 || j >= r.items.length) return; [r.items[i], r.items[j]] = [r.items[j], r.items[i]]; open.clear(); open.add(j); render(); };
     if (b.dataset.up) return swap(+b.dataset.up, +b.dataset.up - 1);
     if (b.dataset.down) return swap(+b.dataset.down, +b.dataset.down + 1);
-    if (b.dataset.rm) { r.items.splice(+b.dataset.rm, 1); return render(); }
+    if (b.dataset.rm) { r.items.splice(+b.dataset.rm, 1); open.clear(); return render(); }
     try {
       if (b.hasAttribute("data-add")) {
         const e = await pickExercise(r.items.map((i) => i.exercise_id));
-        if (e) { r.items.push({ exercise_id: e.id, name: e.name, sets: 3, reps: 10, rest_s: 120, rir_plan: "" }); render(); }
+        if (e) { r.items.push({ exercise_id: e.id, name: e.name, sets: 3, reps: 10, rest_s: 120, rir_plan: "" }); open.clear(); open.add(r.items.length - 1); render(); }
       }
       if (b.hasAttribute("data-save")) {
         if (!r.name.trim()) { $("#rname").focus(); return toast("Give the routine a name"); }
@@ -943,6 +967,17 @@ const dayLabel = (day) => {
 // kcal and the three macros against the goals. With `add` (a food being added) each bar shows what you have now
 // (solid) and what this food adds (light), and the text says where you end up and what is left.
 const MACROS = [["kcal", "Calories", "kcal"], ["protein", "Protein", "g"], ["carbs", "Carbs", "g"], ["fat", "Fat", "g"]];
+// Compact version for Home: calories bar, then protein, carbs and fat in one row
+function macroMini(t, g) {
+  const pct = (k) => (g[k] ? Math.min(100, ((t[k] || 0) / g[k]) * 100) : 0);
+  return `<div class="macro macro-kcal" data-macro="kcal"><div class="spread small"><span><b>${r0(t.kcal || 0)}</b>${g.kcal ? ` <span class="muted">of ${r0(g.kcal)} kcal</span>` : " kcal"}</span>
+      <span>${g.kcal ? `${r0(Math.max(0, g.kcal - (t.kcal || 0)))} left` : `<span class="muted">no goal</span>`}</span></div>
+      <div class="macro-bar"><div class="now" style="width:${pct("kcal")}%"></div></div></div>
+    <div class="mini-macros">${[["protein", "Protein"], ["carbs", "Carbs"], ["fat", "Fat"]].map(([k, l]) => `<div class="macro" data-macro="${k}">
+      <div class="small"><span class="macro-label">${l}</span></div><div class="macro-bar"><div class="now" style="width:${pct(k)}%"></div></div>
+      <div class="small"><b>${r0(t[k] || 0)}</b>${g[k] ? `<span class="muted"> / ${r0(g[k])} g</span>` : " g"}</div></div>`).join("")}</div>`;
+}
+
 function macroBlock(totals, goals = {}, add = null) {
   return `<div class="macros">${MACROS.map(([k, label, unit]) => {
     const cur = totals[k] || 0, plus = add ? add[k] || 0 : 0, after = cur + plus, goal = goals[k];

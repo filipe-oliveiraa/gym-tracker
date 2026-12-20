@@ -227,3 +227,20 @@ details summary { cursor: pointer; padding: 8px 0; }
 .food-row input.grams { width: 72px; flex: none; text-align: center; }
 .chips-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
 .star { color: var(--yellow); }
+
+.routine-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--seam); }
+.routine-row details { flex: 1; min-width: 0; }
+.routine-row summary { list-style: none; cursor: pointer; min-height: var(--tap); display: flex; align-items: center; gap: 8px; }
+.routine-row summary::-webkit-details-marker { display: none; }
+.routine-row summary::after { content: "›"; color: var(--dust); margin-left: auto; transition: transform .15s; }
+.routine-row details[open] summary::after { transform: rotate(90deg); }
+.routine-row .btn { flex: none; margin-top: 0; }
+
+.mini-macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.mini-macros .macro-bar { height: 8px; }
+.mini-macros .macro-label { font-weight: 600; }
+
+details.rx summary { list-style: none; cursor: pointer; min-height: var(--tap); align-items: center; }
+details.rx summary::-webkit-details-marker { display: none; }
+details.rx[open] summary > .muted { transform: rotate(90deg); }
+.icon-btn:disabled { opacity: .3; }
