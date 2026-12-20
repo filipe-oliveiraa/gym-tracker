@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0
+### Features
+- Machines per exercise (big vs small cable tower keep their own last weights)
+
 ## 0.14.0
 ### Features
 - Food search shows the plain food first and the keyboard Search key searches online
