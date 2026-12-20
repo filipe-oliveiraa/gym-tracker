@@ -49,7 +49,7 @@ def test_plan_and_apply_in_a_repo(tmp_path, monkeypatch):
     release.apply(version, entries)
     assert 'version: "0.4.0"' in (tmp_path / "gym" / "config.yaml").read_text()
     log = (tmp_path / "gym" / "CHANGELOG.md").read_text()
-    assert log.startswith("# Changelog\n\n## 0.4.0\n### Features\n- notes import\n### Fixes\n- comma in weights\n")
+    assert log.startswith("# Changelog\n\n## 0.4.0\n### Features\n- Notes import\n### Fixes\n- Comma in weights\n")
     assert "readme" not in log
     assert release.plan(force="patch")[0] == "minor"   # force never lowers
     git("tag", "v0.4.0")

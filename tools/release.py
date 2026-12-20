@@ -85,7 +85,7 @@ def plan(force=None):
 def notes(version, entries):
     lines = [f"## {version}"]
     for t, title in SECTIONS.items():
-        items = [f"- {text}{' (breaking)' if brk else ''}" for typ, text, brk in entries if typ == t]
+        items = [f"- {text[:1].upper()}{text[1:]}{' (breaking)' if brk else ''}" for typ, text, brk in entries if typ == t]
         if items:
             lines += [f"### {title}", *items]
     other = [f"- {text} (breaking)" for typ, text, brk in entries if brk and typ not in SECTIONS]
