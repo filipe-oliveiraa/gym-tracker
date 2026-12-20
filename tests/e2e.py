@@ -143,10 +143,23 @@ def main():
             post_food({"name": "Marmita frango e arroz", "kcal": 150, "protein": 14, "carbs": 18, "fat": 2,
                        "serving_g": 400})
             page.get_by_role("link", name="Food").click()
+            expect(page.locator(".goal-cta")).to_be_visible()                 # no goals yet: clear call to action
             page.get_by_role("button", name="Scan or add food").click()
+            page.locator("#fq").fill("zzzz")
+            expect(page.get_by_role("button", name='Search Open Food Facts for "zzzz"')).to_be_visible()
+            page.locator("#fq").fill("")
             page.get_by_role("button", name="Scan", exact=True).click()
+            expect(page.locator(".sheet")).to_contain_text("The camera needs the secure address")   # plain HTTP here
             page.locator("#snap").set_input_files(str(png))
             expect(page.locator(".sheet h1")).to_contain_text("Iogurte grego", timeout=15000)
+            # Label check: wrong kcal on the label is flagged, and the food can be fixed in place
+            expect(page.locator(".sheet .warn")).to_have_count(0)
+            page.locator(".sheet").get_by_role("button", name="Edit food").click()
+            page.locator('[data-n="kcal"]').fill("27")
+            expect(page.locator("#lc")).to_contain_text("The macros add up to 97 kcal")
+            page.locator('[data-n="kcal"]').fill("97")
+            page.get_by_role("button", name="Save food").click()
+            expect(page.locator(".sheet h1")).to_contain_text("Iogurte grego")
             page.locator(".sheet").get_by_role("button", name="125 g").click()
             page.locator(".sheet [data-add]").click()
             expect(page.locator('#view [data-macro="kcal"]')).to_contain_text("121")
@@ -172,6 +185,9 @@ def main():
             page.locator(".sheet [data-add]").click()
             expect(page.locator('#view [data-macro="kcal"]')).to_contain_text("721")
             shot("food")
+            page.get_by_role("link", name="Home").click()
+            expect(page.locator("#view")).to_contain_text("721 of 2600 kcal")
+            shot("home")
             assert not errors, errors
             browser.close()
         print("e2e OK")

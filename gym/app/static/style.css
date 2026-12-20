@@ -163,10 +163,9 @@ textarea { font: inherit; color: var(--chalk); background: var(--rubber); border
 .macro-kcal .macro-bar { height: 14px; }
 .macro-bar .now { background: var(--blue); }
 .macro-bar .add { background: var(--blue); opacity: .45; transition: width .12s; }
-.macro-bar.is-over .add, .macro-bar.is-over .now { background: var(--yellow); }
-.macro-kcal .macro-bar.is-over .add, .macro-kcal .macro-bar.is-over .now { background: var(--red); }
+/* Over a goal is information, not a failure: same colours, the text says "over". No red, no streaks. */
 .macro .arrow { color: var(--dust); }
-.macro .over { color: var(--red); font-weight: 700; }
+.macro .over { color: var(--chalk); font-weight: 700; }
 .stepper { display: flex; align-items: flex-end; gap: 8px; margin-top: 12px; }
 .stepper .btn { min-width: 56px; min-height: 48px; font-size: 24px; }
 .stepper input { text-align: center; font-size: 22px; font-weight: 800; }
@@ -174,3 +173,6 @@ input[type="range"] { width: 100%; margin: 14px 0 4px; accent-color: var(--blue)
 h2.spread { display: flex; }
 .cam { width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 12px; margin-top: 12px; object-fit: cover; }
 label.btn { cursor: pointer; }
+.warn { color: var(--yellow); margin: 0 0 8px; }
+.goal-cta { border: 1px dashed var(--blue); background: transparent; color: var(--blue); }
+details summary { cursor: pointer; padding: 8px 0; }
