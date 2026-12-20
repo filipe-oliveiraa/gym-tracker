@@ -1,0 +1,101 @@
+"""SQLite storage. One file in the add-on's /data folder, included in HA backups."""
+import os
+import sqlite3
+from pathlib import Path
+
+DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS exercises (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    muscle TEXT NOT NULL DEFAULT 'Other',
+    equipment TEXT NOT NULL DEFAULT 'Other',
+    created_by TEXT,
+    UNIQUE(name COLLATE NOCASE)
+);
+CREATE TABLE IF NOT EXISTS routines (
+    id INTEGER PRIMARY KEY,
+    user TEXT NOT NULL,
+    name TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS routine_items (
+    id INTEGER PRIMARY KEY,
+    routine_id INTEGER NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+    exercise_id INTEGER NOT NULL REFERENCES exercises(id),
+    position INTEGER NOT NULL,
+    sets INTEGER NOT NULL DEFAULT 3,
+    reps INTEGER NOT NULL DEFAULT 10,
+    rest_s INTEGER NOT NULL DEFAULT 120
+);
+CREATE TABLE IF NOT EXISTS workouts (
+    id INTEGER PRIMARY KEY,
+    user TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT 'Workout',
+    routine_id INTEGER REFERENCES routines(id) ON DELETE SET NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS workouts_user ON workouts(user, started_at);
+CREATE TABLE IF NOT EXISTS workout_exercises (
+    id INTEGER PRIMARY KEY,
+    workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+    exercise_id INTEGER NOT NULL REFERENCES exercises(id),
+    position INTEGER NOT NULL,
+    rest_s INTEGER NOT NULL DEFAULT 120,
+    UNIQUE(workout_id, exercise_id)
+);
+CREATE TABLE IF NOT EXISTS sets (
+    id INTEGER PRIMARY KEY,
+    workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+    exercise_id INTEGER NOT NULL REFERENCES exercises(id),
+    position INTEGER NOT NULL,
+    weight REAL NOT NULL DEFAULT 0,
+    reps INTEGER NOT NULL DEFAULT 0,
+    done INTEGER NOT NULL DEFAULT 0,
+    done_at TEXT
+);
+CREATE INDEX IF NOT EXISTS sets_ex ON sets(exercise_id, done);
+"""
+
+# (name, muscle, equipment)
+SEED = [
+    ("Bench Press", "Chest", "Barbell"), ("Incline Bench Press", "Chest", "Barbell"),
+    ("Dumbbell Bench Press", "Chest", "Dumbbell"), ("Incline Dumbbell Press", "Chest", "Dumbbell"),
+    ("Chest Press (Machine)", "Chest", "Machine"), ("Pec Deck", "Chest", "Machine"),
+    ("Cable Fly", "Chest", "Cable"), ("Dips", "Chest", "Bodyweight"), ("Push-up", "Chest", "Bodyweight"),
+    ("Deadlift", "Back", "Barbell"), ("Romanian Deadlift", "Hamstrings", "Barbell"),
+    ("Barbell Row", "Back", "Barbell"), ("Dumbbell Row", "Back", "Dumbbell"),
+    ("Pull-up", "Back", "Bodyweight"), ("Chin-up", "Back", "Bodyweight"),
+    ("Lat Pulldown", "Back", "Cable"), ("Seated Cable Row", "Back", "Cable"),
+    ("T-Bar Row", "Back", "Machine"), ("Face Pull", "Shoulders", "Cable"),
+    ("Overhead Press", "Shoulders", "Barbell"), ("Dumbbell Shoulder Press", "Shoulders", "Dumbbell"),
+    ("Shoulder Press (Machine)", "Shoulders", "Machine"), ("Lateral Raise", "Shoulders", "Dumbbell"),
+    ("Cable Lateral Raise", "Shoulders", "Cable"), ("Rear Delt Fly", "Shoulders", "Dumbbell"),
+    ("Squat", "Quads", "Barbell"), ("Front Squat", "Quads", "Barbell"), ("Leg Press", "Quads", "Machine"),
+    ("Hack Squat", "Quads", "Machine"), ("Bulgarian Split Squat", "Quads", "Dumbbell"),
+    ("Lunge", "Quads", "Dumbbell"), ("Leg Extension", "Quads", "Machine"),
+    ("Leg Curl", "Hamstrings", "Machine"), ("Hip Thrust", "Glutes", "Barbell"),
+    ("Calf Raise", "Calves", "Machine"), ("Barbell Curl", "Biceps", "Barbell"),
+    ("Dumbbell Curl", "Biceps", "Dumbbell"), ("Hammer Curl", "Biceps", "Dumbbell"),
+    ("Cable Curl", "Biceps", "Cable"), ("Preacher Curl", "Biceps", "Machine"),
+    ("Triceps Pushdown", "Triceps", "Cable"), ("Overhead Triceps Extension", "Triceps", "Cable"),
+    ("Skull Crusher", "Triceps", "Barbell"), ("Close-Grip Bench Press", "Triceps", "Barbell"),
+    ("Plank", "Core", "Bodyweight"), ("Cable Crunch", "Core", "Cable"),
+    ("Hanging Leg Raise", "Core", "Bodyweight"), ("Ab Wheel", "Core", "Other"),
+]
+
+
+def connect(path: Path | None = None) -> sqlite3.Connection:
+    path = path or DATA_DIR / "gym.db"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.executescript(SCHEMA)
+    if conn.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] == 0:
+        conn.executemany("INSERT INTO exercises(name, muscle, equipment) VALUES (?,?,?)", SEED)
+    return conn

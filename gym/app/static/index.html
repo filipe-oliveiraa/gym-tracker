@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#1b222c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Gym">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="static/icons/apple-touch-icon.png">
+  <link rel="icon" href="static/icons/icon-192.png">
+  <link rel="stylesheet" href="static/style.css?v=1">
+  <title>Gym</title>
+</head>
+<body>
+  <main id="view"></main>
+  <div id="rest" class="rest hidden" role="timer" aria-live="polite">
+    <div class="rest-fill" id="rest-fill"></div>
+    <div class="rest-inner">
+      <button class="rest-btn" data-rest="-15" aria-label="15 seconds less">−15</button>
+      <div class="rest-time" id="rest-left">2:00</div>
+      <button class="rest-btn" data-rest="15" aria-label="15 seconds more">+15</button>
+      <button class="rest-btn" data-rest="skip">Skip</button>
+    </div>
+  </div>
+  <nav id="tabs" class="tabs">
+    <a href="#/" data-tab="home">Home</a>
+    <a href="#/history" data-tab="history">History</a>
+    <a href="#/exercises" data-tab="exercises">Exercises</a>
+    <a href="#/routines" data-tab="routines">Routines</a>
+  </nav>
+  <div id="sheet" class="sheet hidden"></div>
+  <div id="toast" class="toast hidden"></div>
+  <script src="static/app.js?v=1"></script>
+</body>
+</html>

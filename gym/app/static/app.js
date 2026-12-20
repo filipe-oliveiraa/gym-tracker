@@ -1,0 +1,505 @@
+"use strict";
+// Gym Tracker frontend. Vanilla JS, no build step, no network dependencies.
+// Relative URLs everywhere so it works on the direct port and under Home Assistant ingress.
+// Logging principles: last session pre-fills every set, one tap completes a set and starts the rest
+// timer, records are flagged the moment they happen, nothing is lost if the app is closed mid-workout.
+
+const $ = (s, el = document) => el.querySelector(s);
+const view = $("#view");
+const S = { user: localStorage.getItem("gym.user"), config: null, exercises: null };
+const U = () => encodeURIComponent(S.user);
+
+// ---------- helpers ----------
+async function api(path, opts = {}) {
+  const res = await fetch("api/" + path, {
+    method: opts.method || "GET",
+    headers: opts.body ? { "Content-Type": "application/json" } : {},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (!res.ok) {
+    let msg = `${res.status} ${res.statusText}`;
+    try { msg = (await res.json()).detail || msg; } catch (e) { /* not json */ }
+    throw new Error(typeof msg === "string" ? msg : "Invalid input");
+  }
+  return res.json();
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// iOS shows a comma on the decimal keypad in Portuguese locales
+const parseNum = (v) => { const n = parseFloat(String(v).replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : 0; };
+const num = (n) => (Math.round(n * 100) / 100).toLocaleString("en", { maximumFractionDigits: 2, useGrouping: false });
+const kg = (n) => num(n) + " kg";
+const e1rm = (w, r) => (r <= 0 || w <= 0 ? 0 : r === 1 || r > 12 ? w : Math.round(w * (1 + r / 30) * 10) / 10);
+const fmtDate = (iso) => new Date(iso).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const mins = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 60000));
+const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
+const setsText = (sets) => sets.map((s) => `${num(s.weight)}×${s.reps}`).join("   ");
+const ago = (iso) => {
+  const d = Math.round((Date.now() - new Date(iso)) / 86400000);
+  return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 14 ? `${d} days ago` : fmtDate(iso);
+};
+
+function toast(msg, record) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.toggle("record", !!record);
+  t.classList.remove("hidden");
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.add("hidden"), record ? 3500 : 2500);
+}
+function fail(e) { console.error(e); toast("Not saved: " + e.message + ". Check the connection and try again."); }
+
+function openSheet(html) {
+  const sh = $("#sheet");
+  sh.innerHTML = `<div class="sheet-body">${html}</div>`;
+  sh.classList.remove("hidden");
+  return sh;
+}
+function closeSheet() { const sh = $("#sheet"); sh.classList.add("hidden"); sh.innerHTML = ""; sh.onclick = null; }
+
+async function exercises(force) {
+  if (!S.exercises || force) S.exercises = await api(`exercises?user=${U()}`);
+  return S.exercises;
+}
+
+// Keep the screen on while a workout is open (Safari 16.4+; silently ignored elsewhere)
+const Wake = {
+  lock: null,
+  async on() { try { if ("wakeLock" in navigator && !this.lock) this.lock = await navigator.wakeLock.request("screen"); } catch (e) { /* not allowed */ } },
+  off() { try { this.lock?.release(); } catch (e) { /* ignore */ } this.lock = null; },
+};
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Wake.wanted) { Wake.lock = null; Wake.on(); } });
+
+// Exercise picker: resolves with an exercise object or null
+function pickExercise(exclude = []) {
+  return new Promise(async (resolve) => {
+    let all;
+    try { all = (await exercises()).filter((e) => !exclude.includes(e.id)); } catch (e) { fail(e); return resolve(null); }
+    const sh = openSheet(`
+      <div class="spread"><h1 style="margin:0">Add exercise</h1><button class="btn-link" data-x>Cancel</button></div>
+      <input id="ex-q" type="search" placeholder="Search, or type a new name" autocomplete="off" style="margin:14px 0 4px">
+      <div id="ex-list"></div>`);
+    const body = sh.querySelector(".sheet-body");
+    const done = (v) => { closeSheet(); resolve(v); };
+    sh.onclick = (ev) => { if (ev.target === sh) done(null); };
+    const render = () => {
+      const raw = $("#ex-q", sh).value.trim();
+      const qv = raw.toLowerCase();
+      const hits = all.filter((e) => !qv || e.name.toLowerCase().includes(qv) || e.muscle.toLowerCase().includes(qv));
+      hits.sort((a, b) => (b.last_used || "").localeCompare(a.last_used || "") || a.name.localeCompare(b.name));
+      const exact = all.some((e) => e.name.toLowerCase() === qv);
+      $("#ex-list", sh).innerHTML = (qv && !exact ? `<button class="pick" data-new><b>Create "${esc(raw)}"</b></button>` : "") +
+        hits.slice(0, 80).map((e) => `<button class="pick" data-id="${e.id}"><div>${esc(e.name)}</div>
+          <div class="item-sub">${esc(e.muscle)}, ${esc(e.equipment.toLowerCase())}${e.last_used ? `, last ${ago(e.last_used)}` : ""}</div></button>`).join("");
+    };
+    render();
+    $("#ex-q", sh).oninput = render;
+    body.onclick = async (ev) => {
+      const b = ev.target.closest("button");
+      if (!b) return;
+      if (b.hasAttribute("data-x")) return done(null);
+      if (b.dataset.id) return done(all.find((e) => e.id == b.dataset.id));
+      if (b.hasAttribute("data-new")) {
+        const name = $("#ex-q", sh).value.trim();
+        const muscles = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Quads", "Hamstrings", "Glutes", "Calves", "Core", "Cardio", "Other"];
+        const equip = ["Barbell", "Dumbbell", "Machine", "Cable", "Bodyweight", "Other"];
+        body.innerHTML = `<h1>${esc(name)}</h1>
+          <label class="field">Main muscle<select id="m">${muscles.map((m) => `<option>${m}</option>`).join("")}</select></label>
+          <label class="field" style="margin-top:12px">Equipment<select id="q">${equip.map((m) => `<option>${m}</option>`).join("")}</select></label>
+          <button class="btn btn-primary btn-block btn-big" id="mk" style="margin-top:22px">Create exercise</button>
+          <button class="btn btn-link btn-block" data-x>Cancel</button>`;
+        $("#mk", sh).onclick = async () => {
+          try {
+            const e = await api("exercises", { method: "POST", body: { name, muscle: $("#m", sh).value, equipment: $("#q", sh).value, user: S.user } });
+            await exercises(true);
+            done(e);
+          } catch (err) { fail(err); }
+        };
+      }
+    };
+  });
+}
+
+// ---------- rest timer (survives reloads; drains left to right) ----------
+const Rest = {
+  end: Number(localStorage.getItem("gym.restEnd")) || 0,
+  total: Number(localStorage.getItem("gym.restTotal")) || 120,
+  save() { localStorage.setItem("gym.restEnd", this.end); localStorage.setItem("gym.restTotal", this.total); },
+  start(seconds) {
+    if (!seconds) return;
+    this.total = seconds; this.end = Date.now() + seconds * 1000; this.buzzed = false; this.save(); this.tick();
+  },
+  add(s) {
+    const left = Math.max(0, this.end - Date.now()) / 1000 + s;
+    if (left <= 0) return this.stop();
+    this.end = Date.now() + left * 1000; this.total = Math.max(this.total, left); this.buzzed = false; this.save(); this.tick();
+  },
+  stop() { this.end = 0; localStorage.removeItem("gym.restEnd"); this.tick(); },
+  tick() {
+    const el = $("#rest");
+    const left = Math.ceil((this.end - Date.now()) / 1000);
+    if (!this.end || left < -20) { el.classList.add("hidden"); if (this.end) this.stop(); return; }
+    el.classList.remove("hidden");
+    el.classList.toggle("over", left <= 0);
+    $("#rest-fill").style.transform = `scaleX(${Math.max(0, left / this.total)})`;
+    $("#rest-left").textContent = left <= 0 ? "Next set" : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    if (left <= 0 && !this.buzzed) { this.buzzed = true; if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
+  },
+};
+setInterval(() => Rest.tick(), 250);
+$("#rest").onclick = (ev) => {
+  const v = ev.target.closest("button")?.dataset.rest;
+  if (v === "skip") Rest.stop(); else if (v) Rest.add(Number(v));
+};
+
+// ---------- views ----------
+function viewProfile() {
+  $("#tabs").classList.add("hidden");
+  view.innerHTML = `<div class="profiles"><h1>Who's training?</h1>
+    ${S.config.users.map((u) => `<button data-u="${esc(u)}">${esc(u)}</button>`).join("")}</div>`;
+  view.onclick = (ev) => {
+    const u = ev.target.closest("button")?.dataset.u;
+    if (!u) return;
+    S.user = u; S.exercises = null;
+    localStorage.setItem("gym.user", u);
+    location.hash = "#/";
+    route();
+  };
+}
+
+async function viewHome() {
+  const [active, routines, sum] = await Promise.all([
+    api(`workouts/active?user=${U()}`), api(`routines?user=${U()}`), api(`summary?user=${U()}`),
+  ]);
+  const max = Math.max(1, ...sum.weeks);
+  view.innerHTML = `
+    <div class="spread"><h1>${esc(S.user)}</h1><button class="btn-link" data-switch>Switch person</button></div>
+    ${active ? `<a class="continue" href="#/workout/${active.id}"><b>Continue ${esc(active.name)}</b>
+        <div class="small">Started at ${fmtTime(active.started_at)}</div></a>`
+      : `<button class="btn btn-primary btn-block btn-big" data-start>Start empty workout</button>`}
+    <h2>Routines</h2>
+    ${routines.length ? `<div class="list">${routines.map((r) => `<div class="item spread"><div>
+        <div class="item-title">${esc(r.name)}</div>
+        <div class="item-sub">${esc(r.items.map((i) => i.name).join(", ")) || "No exercises yet"}</div></div>
+        ${active ? "" : `<button class="btn btn-sm btn-primary" data-routine="${r.id}">Start</button>`}</div>`).join("")}</div>`
+      : `<p class="muted">Save your usual sessions (Push, Pull, Legs) as routines and start them with one tap.</p>
+         <a class="btn btn-sm" href="#/routine/new">Create a routine</a>`}
+    <h2>Consistency</h2>
+    <div class="figures"><div class="figure"><b>${sum.week}</b><span class="small muted">workouts in the last 7 days</span></div>
+      <div class="figure"><b>${sum.total}</b><span class="small muted">workouts logged</span></div></div>
+    <div class="bars" aria-label="Workouts per week, last 12 weeks">${sum.weeks.map((w, i) =>
+      `<div class="${i === sum.weeks.length - 1 ? "now" : ""}" style="height:${(w / max) * 100}%" title="${w} workouts"></div>`).join("")}</div>
+    <div class="axis" style="margin-top:6px"><span>12 weeks ago</span><span>This week</span></div>
+    ${sum.recent_prs.length ? `<h2>New records, last 30 days</h2><div class="list">` + sum.recent_prs.map((p) => `
+      <a class="item spread" href="#/exercise/${p.exercise_id}"><div><div class="item-title">${esc(p.name)}</div>
+        <div class="item-sub">${num(p.weight)} kg × ${p.reps}, ${ago(p.started_at)}</div></div>
+        <span class="chip record">${kg(p.e1rm)}</span></a>`).join("") + `</div>` : ""}
+    <p class="small" style="margin-top:32px"><a class="muted" href="api/export.csv?user=${U()}" download>Download my data (CSV)</a></p>`;
+  view.onclick = async (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.hasAttribute("data-switch")) { localStorage.removeItem("gym.user"); S.user = null; S.exercises = null; return route(); }
+    if (b.hasAttribute("data-start") || b.dataset.routine) {
+      b.disabled = true;
+      try {
+        const w = await api("workouts", { method: "POST", body: { user: S.user, routine_id: b.dataset.routine ? Number(b.dataset.routine) : null } });
+        location.hash = `#/workout/${w.id}`;
+      } catch (e) { fail(e); b.disabled = false; }
+    }
+  };
+}
+
+let clockTimer;
+async function viewWorkout(id) {
+  let w = await api(`workouts/${id}`);
+  const live = !w.ended_at;
+  if (live) { Wake.wanted = true; Wake.on(); }
+  const allSets = () => w.exercises.flatMap((e) => e.sets);
+  const render = () => {
+    view.innerHTML = `
+      <div class="wo-head spread">
+        <div style="flex:1;min-width:0"><input class="wo-title" id="wname" value="${esc(w.name)}" aria-label="Workout name">
+          <div class="small muted">${fmtDate(w.started_at)}, ${live ? `<span id="clock"></span>` : dur(mins(w.started_at, w.ended_at))}</div></div>
+        ${live ? `<button class="btn btn-ok" data-finish>Finish</button>` : `<a class="btn" href="#/history">Close</a>`}
+      </div>
+      ${w.exercises.map((e) => `
+        <section class="ex" data-ex="${e.exercise_id}">
+          <div class="spread"><a class="ex-name" href="#/exercise/${e.exercise_id}">${esc(e.name)}</a>
+            <button class="icon-btn" data-rmex="${e.exercise_id}" aria-label="Remove ${esc(e.name)}">✕</button></div>
+          <div class="ex-last">${e.previous.length ? `Last time ${setsText(e.previous)}` : "First time logging this one"}</div>
+          <table class="sets"><thead><tr><th>Set</th><th>Last</th><th>kg</th><th>Reps</th><th><span class="sr">Done</span></th></tr></thead><tbody>
+          ${e.sets.map((s, i) => `<tr class="${s.done ? "done" : ""}" data-set="${s.id}">
+            <td class="n">${i + 1}</td>
+            <td class="prev">${e.previous[i] ? `<button data-copy="${i}" aria-label="Use last time">${num(e.previous[i].weight)}×${e.previous[i].reps}</button>` : "–"}</td>
+            <td class="in"><input type="text" inputmode="decimal" data-f="weight" value="${s.weight ? num(s.weight) : ""}" placeholder="0" aria-label="Weight, set ${i + 1}"></td>
+            <td class="in"><input type="text" inputmode="numeric" pattern="[0-9]*" data-f="reps" value="${s.reps || ""}" placeholder="0" aria-label="Reps, set ${i + 1}"></td>
+            <td><button class="plate" data-done aria-label="Set ${i + 1} done" aria-pressed="${!!s.done}">✓</button></td></tr>`).join("")}
+          </tbody></table>
+          <div class="ex-foot"><button class="btn-link" data-addset="${e.exercise_id}">Add set</button>
+            ${e.sets.length > 1 ? `<button class="btn-link muted" style="color:var(--dust)" data-rmset="${e.sets[e.sets.length - 1].id}">Remove last set</button>` : ""}</div>
+        </section>`).join("")}
+      <button class="btn btn-block btn-big" data-addex style="margin-top:18px">Add exercise</button>
+      <button class="btn btn-danger btn-block" data-discard style="margin-top:28px">${live ? "Discard workout" : "Delete workout"}</button>`;
+    tickClock();
+  };
+  const tickClock = () => { const c = $("#clock"); if (c) c.textContent = dur(mins(w.started_at, new Date().toISOString())); };
+  clearInterval(clockTimer);
+  if (live) clockTimer = setInterval(tickClock, 15000);
+  render();
+
+  const saveField = async (tr, f, val) => {
+    const s = allSets().find((x) => x.id == tr.dataset.set);
+    if (!s || s[f] === val) return;
+    s[f] = val;
+    try { await api(`sets/${s.id}`, { method: "PATCH", body: { [f]: val } }); } catch (e) { fail(e); }
+  };
+  view.onchange = (ev) => {
+    const inp = ev.target;
+    if (inp.id === "wname") return api(`workouts/${id}`, { method: "PATCH", body: { name: inp.value } }).catch(fail);
+    const tr = inp.closest("tr[data-set]");
+    if (!tr || !inp.dataset.f) return;
+    const val = inp.dataset.f === "weight" ? parseNum(inp.value) : Math.round(parseNum(inp.value));
+    saveField(tr, inp.dataset.f, val);
+  };
+  // Select the whole value on focus so typing replaces it
+  view.onfocusin = (ev) => { if (ev.target.dataset?.f) setTimeout(() => ev.target.select(), 0); };
+
+  view.onclick = async (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    try {
+      if (b.dataset.copy !== undefined) {
+        const tr = b.closest("tr");
+        const e = w.exercises.find((x) => x.exercise_id == b.closest("[data-ex]").dataset.ex);
+        const p = e.previous[Number(b.dataset.copy)];
+        $('[data-f="weight"]', tr).value = num(p.weight);
+        $('[data-f="reps"]', tr).value = p.reps;
+        await saveField(tr, "weight", p.weight);
+        await saveField(tr, "reps", p.reps);
+        return;
+      }
+      if (b.hasAttribute("data-done")) {
+        const tr = b.closest("tr");
+        const e = w.exercises.find((x) => x.exercise_id == b.closest("[data-ex]").dataset.ex);
+        const s = e.sets.find((x) => x.id == tr.dataset.set);
+        const weight = parseNum($('[data-f="weight"]', tr).value);
+        const reps = Math.round(parseNum($('[data-f="reps"]', tr).value));
+        if (!s.done && reps <= 0) { $('[data-f="reps"]', tr).focus(); return toast("Add the reps first"); }
+        // Optimistic: tick now, roll back if the server says no
+        const next = !s.done;
+        Object.assign(s, { weight, reps, done: next ? 1 : 0 });
+        tr.classList.toggle("done", next);
+        b.setAttribute("aria-pressed", next);
+        if (next && live) Rest.start(e.rest_s);
+        if (next && navigator.vibrate) navigator.vibrate(15);
+        try {
+          const r = await api(`sets/${s.id}`, { method: "PATCH", body: { weight, reps, done: next } });
+          if (next && r.prs.length) {
+            toast(r.prs.includes("weight") ? `New record: heaviest ${e.name}, ${kg(weight)}` : `New record: ${e.name}, estimated 1RM ${kg(e1rm(weight, reps))}`, true);
+          }
+        } catch (err) {
+          s.done = next ? 0 : 1; tr.classList.toggle("done", !next); b.setAttribute("aria-pressed", !next);
+          if (next) Rest.stop();
+          fail(err);
+        }
+        return;
+      }
+      if (b.dataset.addset) { w = await api("sets", { method: "POST", body: { workout_id: Number(id), exercise_id: Number(b.dataset.addset) } }); return render(); }
+      if (b.dataset.rmset) { w = await api(`sets/${b.dataset.rmset}`, { method: "DELETE" }); return render(); }
+      if (b.dataset.rmex) {
+        if (!confirm("Remove this exercise and its sets from the workout?")) return;
+        w = await api(`workouts/${id}/exercises/${b.dataset.rmex}`, { method: "DELETE" });
+        return render();
+      }
+      if (b.hasAttribute("data-addex")) {
+        const e = await pickExercise(w.exercises.map((x) => x.exercise_id));
+        if (!e) return;
+        w = await api(`workouts/${id}/exercises`, { method: "POST", body: { exercise_id: e.id } });
+        render();
+        $(`[data-ex="${e.id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      if (b.hasAttribute("data-finish")) {
+        const open = allSets().filter((s) => !s.done).length;
+        if (open && !confirm(`${open} set${open > 1 ? "s are" : " is"} not ticked and will be dropped. Finish the workout?`)) return;
+        const r = await api(`workouts/${id}`, { method: "PATCH", body: { finish: true } });
+        Rest.stop(); clearInterval(clockTimer); Wake.wanted = false; Wake.off();
+        toast(r.deleted ? "Nothing was ticked, so the workout was not saved" : "Workout saved");
+        location.hash = r.deleted ? "#/" : `#/workout/${id}`;
+        return;
+      }
+      if (b.hasAttribute("data-discard")) {
+        if (!confirm(live ? "Discard this workout? Nothing will be saved." : "Delete this workout and its sets?")) return;
+        await api(`workouts/${id}`, { method: "DELETE" });
+        Rest.stop(); clearInterval(clockTimer); Wake.wanted = false; Wake.off();
+        location.hash = live ? "#/" : "#/history";
+      }
+    } catch (e) { fail(e); }
+  };
+}
+
+async function viewHistory() {
+  const list = await api(`workouts?user=${U()}&limit=200`);
+  view.innerHTML = `<h1>History</h1>` + (list.length ? `<div class="list">` + list.map((w) => `
+    <a class="item" href="#/workout/${w.id}">
+      <div class="spread"><span class="item-title">${esc(w.name)}</span><span class="small muted">${fmtDate(w.started_at)}</span></div>
+      <div class="item-sub">${dur(mins(w.started_at, w.ended_at))}, ${w.sets} sets, ${kg(w.volume)} lifted</div>
+      <div class="small" style="margin-top:4px">${esc(w.exercise_names.join(", "))}</div></a>`).join("") + `</div>`
+    : `<p class="muted">Finished workouts show up here.</p><a class="btn btn-primary" href="#/">Start a workout</a>`);
+}
+
+async function viewExercises() {
+  const all = await exercises(true);
+  view.innerHTML = `<h1>Exercises</h1><input id="q" type="search" placeholder="Search by name or muscle" style="margin-bottom:8px"><div id="list" class="list"></div>`;
+  const render = () => {
+    const qv = $("#q").value.toLowerCase();
+    const hits = all.filter((e) => !qv || e.name.toLowerCase().includes(qv) || e.muscle.toLowerCase().includes(qv));
+    hits.sort((a, b) => (b.last_used || "").localeCompare(a.last_used || "") || a.name.localeCompare(b.name));
+    $("#list").innerHTML = hits.map((e) => `<a class="item spread" href="#/exercise/${e.id}">
+      <div><div>${esc(e.name)}</div><div class="item-sub">${esc(e.muscle)}, ${esc(e.equipment.toLowerCase())}</div></div>
+      <span class="small muted">${e.last_used ? ago(e.last_used) : ""}</span></a>`).join("");
+  };
+  $("#q").oninput = render;
+  render();
+}
+
+function lineChart(points) {
+  if (points.length < 2) return `<p class="small muted" style="margin-top:10px">The chart appears after this exercise is in two workouts.</p>`;
+  const W = 600, H = 190, pad = 8;
+  const ys = points.map((p) => p.y);
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const m = (hi - lo) * 0.12; lo -= m; hi += m;
+  const x = (i) => pad + (i / (points.length - 1)) * (W - 2 * pad);
+  const y = (v) => pad + (1 - (v - lo) / (hi - lo)) * (H - 2 * pad);
+  let best = -Infinity;
+  const dots = points.map((p, i) => { const pr = p.y > best; best = Math.max(best, p.y); return `<circle class="${pr && i ? "pr" : "dot"}" cx="${x(i)}" cy="${y(p.y)}" r="${pr && i ? 6 : 4}"/>`; });
+  const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.y).toFixed(1)}`).join(" ");
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Progress chart">
+      <line class="ax" x1="0" x2="${W}" y1="${y(Math.max(...ys))}" y2="${y(Math.max(...ys))}"/>
+      <path class="ln" d="${d}"/>${dots.join("")}</svg>
+    <div class="axis"><span>${fmtDate(points[0].date)}</span><span>Top line ${kg(Math.max(...ys))}, yellow dots are records</span><span>${fmtDate(points[points.length - 1].date)}</span></div>`;
+}
+
+async function viewExercise(id) {
+  const st = await api(`exercises/${id}/stats?user=${U()}`);
+  let metric = localStorage.getItem("gym.metric") || "best_e1rm";
+  const labels = { best_e1rm: "Estimated 1RM", top_weight: "Top weight", volume: "Volume" };
+  const render = () => {
+    const pr = st.prs;
+    view.innerHTML = `
+      <button class="btn-link" data-back>Back</button>
+      <h1>${esc(st.exercise.name)}</h1>
+      ${pr.weight ? `<div class="records">
+        <div><b>${kg(pr.weight.value)}</b><span class="small muted">heaviest, ${pr.weight.reps} reps</span></div>
+        <div><b>${kg(pr.e1rm.value)}</b><span class="small muted">estimated 1RM, from ${num(pr.e1rm.weight)}×${pr.e1rm.reps}</span></div>
+      </div>` : `<p class="muted">No sets logged yet. Add it to a workout and it shows up here.</p>`}
+      ${st.sessions.length ? `<h2>Progress</h2>
+        <div class="seg" role="tablist">${Object.entries(labels).map(([k, v]) => `<button data-m="${k}" class="${k === metric ? "on" : ""}" role="tab" aria-selected="${k === metric}">${v}</button>`).join("")}</div>
+        ${lineChart(st.sessions.map((s) => ({ y: s[metric], date: s.date })))}
+      <h2>Every session</h2><div class="list">
+      ${st.sessions.slice().reverse().map((s) => `<a class="item" href="#/workout/${s.workout_id}">
+        <div class="spread"><span class="item-title">${fmtDate(s.date)}</span><span class="small muted">1RM ${kg(s.best_e1rm)}</span></div>
+        <div class="item-sub">${setsText(s.sets)}</div></a>`).join("")}</div>` : ""}`;
+  };
+  render();
+  view.onclick = (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.hasAttribute("data-back")) return history.length > 1 ? history.back() : (location.hash = "#/exercises");
+    if (b.dataset.m) { metric = b.dataset.m; localStorage.setItem("gym.metric", metric); render(); }
+  };
+}
+
+async function viewRoutines() {
+  const list = await api(`routines?user=${U()}`);
+  view.innerHTML = `<div class="spread"><h1>Routines</h1><a class="btn btn-sm btn-primary" href="#/routine/new">New routine</a></div>` +
+    (list.length ? `<div class="list">` + list.map((r) => `<a class="item" href="#/routine/${r.id}"><div class="item-title">${esc(r.name)}</div>
+      <div class="item-sub">${r.items.map((i) => `${esc(i.name)} ${i.sets}×${i.reps}`).join(", ") || "No exercises yet"}</div></a>`).join("") + `</div>`
+      : `<p class="muted">A routine is a saved session. Start it from Home and every set comes pre-filled with last time's weights.</p>`);
+}
+
+async function viewRoutine(id) {
+  let r = { name: "", items: [] };
+  if (id !== "new") r = (await api(`routines?user=${U()}`)).find((x) => x.id == id) || r;
+  const render = () => {
+    view.innerHTML = `
+      <a href="#/routines" class="btn-link" style="display:inline-flex">Routines</a>
+      <h1>${id === "new" ? "New routine" : "Edit routine"}</h1>
+      <label class="field">Name<input id="rname" placeholder="Push, Pull, Legs, Upper..." value="${esc(r.name)}"></label>
+      <h2>Exercises</h2><div class="list">
+      ${r.items.map((it, i) => `<div class="item" data-i="${i}">
+        <div class="spread"><span class="item-title">${esc(it.name)}</span><div class="row">
+          <button class="icon-btn" data-up="${i}" aria-label="Move up">↑</button><button class="icon-btn" data-down="${i}" aria-label="Move down">↓</button>
+          <button class="icon-btn" data-rm="${i}" aria-label="Remove">✕</button></div></div>
+        <div class="row" style="margin-top:8px">
+          <label class="field" style="flex:1">Sets<input inputmode="numeric" pattern="[0-9]*" data-k="sets" value="${it.sets}"></label>
+          <label class="field" style="flex:1">Reps<input inputmode="numeric" pattern="[0-9]*" data-k="reps" value="${it.reps}"></label>
+          <label class="field" style="flex:1">Rest, sec<input inputmode="numeric" pattern="[0-9]*" data-k="rest_s" value="${it.rest_s}"></label>
+        </div></div>`).join("")}</div>
+      <button class="btn btn-block" data-add style="margin-top:12px">Add exercise</button>
+      <button class="btn btn-primary btn-block btn-big" data-save style="margin-top:22px">Save routine</button>
+      ${id !== "new" ? `<button class="btn btn-danger btn-block" data-delete style="margin-top:12px">Delete routine</button>` : ""}`;
+  };
+  render();
+  view.oninput = (ev) => {
+    if (ev.target.id === "rname") r.name = ev.target.value;
+    const row = ev.target.closest("[data-i]");
+    if (row && ev.target.dataset.k) r.items[row.dataset.i][ev.target.dataset.k] = Math.round(parseNum(ev.target.value));
+  };
+  view.onclick = async (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    const swap = (i, j) => { if (j < 0 || j >= r.items.length) return; [r.items[i], r.items[j]] = [r.items[j], r.items[i]]; render(); };
+    if (b.dataset.up) return swap(+b.dataset.up, +b.dataset.up - 1);
+    if (b.dataset.down) return swap(+b.dataset.down, +b.dataset.down + 1);
+    if (b.dataset.rm) { r.items.splice(+b.dataset.rm, 1); return render(); }
+    try {
+      if (b.hasAttribute("data-add")) {
+        const e = await pickExercise(r.items.map((i) => i.exercise_id));
+        if (e) { r.items.push({ exercise_id: e.id, name: e.name, sets: 3, reps: 10, rest_s: 120 }); render(); }
+      }
+      if (b.hasAttribute("data-save")) {
+        if (!r.name.trim()) { $("#rname").focus(); return toast("Give the routine a name"); }
+        const items = r.items.map(({ exercise_id, sets, reps, rest_s }) => ({ exercise_id, sets: sets || 1, reps: reps || 1, rest_s: Math.min(rest_s, 900) }));
+        await api(id === "new" ? "routines" : `routines/${id}`, { method: id === "new" ? "POST" : "PUT", body: { user: S.user, name: r.name, items } });
+        toast("Routine saved");
+        location.hash = "#/routines";
+      }
+      if (b.hasAttribute("data-delete") && confirm("Delete this routine? Past workouts are kept.")) {
+        await api(`routines/${id}`, { method: "DELETE" });
+        location.hash = "#/routines";
+      }
+    } catch (e) { fail(e); }
+  };
+}
+
+// ---------- router ----------
+async function route() {
+  closeSheet();
+  view.onchange = view.oninput = view.onclick = view.onfocusin = null;
+  clearInterval(clockTimer);
+  try {
+    if (!S.config) S.config = await api("config");
+    if (S.config.ingress_user && !S.user) { S.user = S.config.ingress_user; localStorage.setItem("gym.user", S.user); }
+    if (!S.user || !S.config.users.includes(S.user)) return viewProfile();
+    $("#tabs").classList.remove("hidden");
+    const [, page, arg] = (location.hash || "#/").split("/");
+    if (page !== "workout") { Wake.wanted = false; Wake.off(); }
+    const tab = { "": "home", workout: "home", history: "history", exercises: "exercises", exercise: "exercises", routines: "routines", routine: "routines" }[page || ""];
+    document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
+    window.scrollTo(0, 0);
+    if (page === "workout") return await viewWorkout(arg);
+    if (page === "history") return await viewHistory();
+    if (page === "exercises") return await viewExercises();
+    if (page === "exercise") return await viewExercise(arg);
+    if (page === "routines") return await viewRoutines();
+    if (page === "routine") return await viewRoutine(arg);
+    return await viewHome();
+  } catch (e) {
+    view.innerHTML = `<h1>Can't reach the Pi</h1><p class="muted">${esc(e.message)}. Check that Tailscale is on, then try again.</p>
+      <button class="btn btn-primary" onclick="location.reload()">Try again</button>`;
+  }
+}
+window.addEventListener("hashchange", route);
+route();
