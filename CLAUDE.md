@@ -40,4 +40,5 @@ Gym log web app for Filipe and Sofia, shipped as a Home Assistant add-on running
 - No service worker: it requires HTTPS and the app is served over HTTP on the tailnet.
 - GHCR packages are created private on first push; Filipe made `gym-tracker-aarch64` public once. A new image name would need the same.
 - Supervisor caches images by version: pushing a changed image under the same version does nothing on the Pi.
+- `docs/openapi.json` depends on the exact FastAPI/Pydantic versions: they are pinned in `gym/requirements.txt`; generate it with those installed (a venv), or the drift test fails in CI.
 - Ruff is pinned with an explicit rule set in `pyproject.toml`; newer ruff defaults differ between machines.
