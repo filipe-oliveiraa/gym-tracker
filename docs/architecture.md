@@ -82,3 +82,6 @@ Version tags start at v0.1.0; `gym/config.yaml` on `main` is always the released
 - Shared logic goes to `training.py` (workouts) or stays in its router (food); `core.py` only holds what every area needs.
 - Tests import the app from scratch for each test (`fresh_app()` in `tests/test_api.py`), because modules keep state (database connection, Open Food Facts cache). Patch functions where they live: `nutrition.off_get_json`, `rest.ha_notify`.
 - Frontend files share globals, so a name must be defined in an earlier file or used only inside functions that run after start. `node --check` runs on every file in CI; `tests/e2e.py` fails on any page error.
+
+## Start and stop
+`run.sh` starts tailscaled (when configured) and uvicorn as children and waits. On SIGTERM (Supervisor stop or update) it stops uvicorn (which finishes open requests), then tailscaled, and exits 0. If the app dies on its own, the script exits with its code so the Supervisor sees the failure. CI starts the image with `--init` like the Supervisor does and checks `docker stop` gives exit code 0.

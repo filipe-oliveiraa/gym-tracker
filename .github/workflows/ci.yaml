@@ -80,14 +80,18 @@ jobs:
       - name: Starts without Tailscale
         run: |
           mkdir -p /tmp/d1 && echo '{"users":["Filipe","Sofia"]}' > /tmp/d1/options.json
-          docker run -d --name g1 -v /tmp/d1:/data -p 18099:8099 gym:ci
+          docker run -d --init --name g1 -v /tmp/d1:/data -p 18099:8099 gym:ci
           for i in $(seq 1 30); do curl -fsS localhost:18099/healthz && break; sleep 1; done
           curl -fsS localhost:18099/api/config | tee /dev/stderr | jq -e '.https_url == null'
           docker exec g1 tailscale version
+      - name: Stops cleanly (exit 0 on SIGTERM, as the Supervisor expects)
+        run: |
+          docker stop g1
+          test "$(docker inspect -f '{{.State.ExitCode}}' g1)" = 0
       - name: Still serves the app when the Tailscale login fails
         run: |
           mkdir -p /tmp/d2 && echo '{"users":["Filipe"],"tailscale_authkey":"tskey-auth-bogus","tailscale_hostname":"gym-ci"}' > /tmp/d2/options.json
-          docker run -d --name g2 -v /tmp/d2:/data -p 18100:8099 gym:ci
+          docker run -d --init --name g2 -v /tmp/d2:/data -p 18100:8099 gym:ci
           for i in $(seq 1 90); do curl -fsS localhost:18100/healthz && break; sleep 1; done
           curl -fsS localhost:18100/healthz
           docker logs g2 2>&1 | tail -20

@@ -58,3 +58,6 @@ In December 2026 the legacy `/cgi/search.pl` started answering every anonymous r
 
 ## Accessibility floor in the e2e test
 A UX review (docs/ux-review.md) found 43 text colours below WCAG AA and 75 controls under 44 px, mostly from two tokens (blue and red used as text) and a 36 px small-button size. Fixing the tokens fixed most of it. To keep it that way, `tests/e2e.py` measures the main screens with `tests/ux_audit.js` and fails on targets under 24 px, text under AA contrast, text under 12 px, sideways scroll or unnamed controls. Colour fills (blue, red, green) stay as they were; `--blue-text` and `--red-text` exist for text on dark surfaces.
+
+## run.sh waits for the app instead of exec'ing it
+With `exec uvicorn`, a clean shutdown still ended with exit code 143, because uvicorn re-raises SIGTERM after shutting down. The Supervisor logged "did not handle SIGTERM" on every update. The script now traps SIGTERM, stops the app and tailscaled, and exits 0.

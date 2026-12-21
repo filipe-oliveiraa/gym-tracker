@@ -14,6 +14,7 @@ if [ -n "$KEY" ] || [ -f /data/tailscale/tailscaled.state ]; then
   mkdir -p /data/tailscale
   # Userspace networking: no TUN device or extra privileges needed. State persists in /data (in HA backups).
   tailscaled --tun=userspace-networking --statedir=/data/tailscale --socket="$TS_SOCK" >/tmp/tailscaled.log 2>&1 &
+  TSD=$!
   i=0; while [ ! -S "$TS_SOCK" ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done
   if tailscale --socket="$TS_SOCK" up ${KEY:+--authkey="$KEY"} --hostname="$HOST" --accept-dns=false --timeout=60s; then
     # HTTPS on 443 with a real certificate for <host>.<tailnet>.ts.net, proxied to the app. Tailnet only (no Funnel).
@@ -24,4 +25,16 @@ if [ -n "$KEY" ] || [ -f /data/tailscale/tailscaled.state ]; then
   fi
 fi
 
-exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8099 --proxy-headers --forwarded-allow-ips '*'
+# The app runs as a child so this script can stop everything cleanly: on SIGTERM (Supervisor stop/update) uvicorn
+# finishes open requests and exits, tailscaled is stopped, and the container exits 0. uvicorn alone re-raises
+# SIGTERM after a clean shutdown (exit 143), which the Supervisor reports as "did not handle SIGTERM".
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8099 --proxy-headers --forwarded-allow-ips '*' &
+APP=$!
+stop() {
+  kill -TERM "$APP" 2>/dev/null || true
+  wait "$APP" 2>/dev/null || true
+  [ -n "${TSD:-}" ] && kill -TERM "$TSD" 2>/dev/null || true
+  exit 0
+}
+trap stop TERM INT
+wait "$APP" || exit $?  # the app died on its own: exit with its code so the Supervisor sees the failure
