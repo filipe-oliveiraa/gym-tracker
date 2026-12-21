@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.0
+### Features
+- Shorter add-food list: usual first, favourites folded, five recents, no food twice
+
 ## 0.24.0
 ### Features
 - Goals stay as the nutritionist sets them; the weight page only reports maintenance (breaking)
