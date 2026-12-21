@@ -121,8 +121,9 @@ def patch_workout(wid: int, body: WorkoutPatch):
                 return {"deleted": True}
             w = q1("SELECT started_at FROM workouts WHERE id = ?", (wid,))
             start = datetime.fromisoformat(w["started_at"])
-            # Logged afterwards for a past day: give it a normal length instead of "26 hours"
-            end = start + timedelta(minutes=75) if datetime.now(UTC) - start > timedelta(hours=12) else datetime.now(UTC)
+            # Logged afterwards for a past day (dated 18:00 that day, so at least 6 h ago): a normal length instead of
+            # "26 hours". No real session lasts 5 h.
+            end = start + timedelta(minutes=75) if datetime.now(UTC) - start > timedelta(hours=5) else datetime.now(UTC)
             ex("UPDATE workouts SET ended_at = COALESCE(ended_at, ?) WHERE id = ?", (end.isoformat(timespec="seconds"), wid))
             name_after_routine(wid)
     return workout_full(wid)

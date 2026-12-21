@@ -725,6 +725,23 @@ def test_log_a_workout_on_a_past_day(client):
     done = client.patch(f"/api/workouts/{w['id']}", json={"finish": True}).json()
     start, end = (datetime.fromisoformat(done[k]) for k in ("started_at", "ended_at"))
     assert end - start == timedelta(minutes=75)                    # not "26 hours"
+    # also right after midnight, when the past day started only about 6 h ago
+    from app import workouts
+    real = workouts.datetime
+
+    class SixHoursLater(real):
+        @classmethod
+        def now(cls, tz=None):
+            return start + timedelta(hours=6, minutes=10)
+    w2 = client.post("/api/workouts", json={"user": "Filipe", "day": yesterday}).json()
+    w2 = client.post(f"/api/workouts/{w2['id']}/exercises", json={"exercise_id": bench}).json()
+    client.patch(f"/api/sets/{w2['exercises'][0]['sets'][0]['id']}", json={"weight": 60, "reps": 8, "done": True})
+    workouts.datetime = SixHoursLater
+    try:
+        d2 = client.patch(f"/api/workouts/{w2['id']}", json={"finish": True}).json()
+    finally:
+        workouts.datetime = real
+    assert datetime.fromisoformat(d2["ended_at"]) - datetime.fromisoformat(d2["started_at"]) == timedelta(minutes=75)
     tomorrow = (date.today() + timedelta(days=1)).isoformat()
     assert client.post("/api/workouts", json={"user": "Filipe", "day": tomorrow}).status_code == 422
 
