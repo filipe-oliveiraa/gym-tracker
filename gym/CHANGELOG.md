@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.1
+### Fixes
+- A workout added to yesterday after midnight is saved with 75 minutes, not 7 hours
+- The add-on stops cleanly on updates (exit 0 on SIGTERM, Tailscale stopped too)
+
 ## 0.22.0
 ### Features
 - UX review fixes: readable contrast, 44 px targets, clearer workout screen, empty workouts named after the routine
