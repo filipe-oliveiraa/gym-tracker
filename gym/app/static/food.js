@@ -157,7 +157,13 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
     const mealName = Object.fromEntries(MEALS)[meal];
     let results = [], term = "";
 
-    let favs = { categories: [], foods: [] }, usual = [], cat = "", tab = "all", searching = false;
+    let favs = { categories: [], foods: [] }, usual = [], meals = [], cat = "", tab = "all", searching = false;
+    // Saved meals: one row each, "+ Add" logs every food at once
+    const mealRow = (m) => `<div class="food-row"><button class="pick" data-meal="${m.id}">
+        <div>${esc(m.name)}${m.shared && m.created_by !== S.user ? ` <span class="muted">from ${esc(m.created_by)}</span>` : ""}</div>
+        <div class="item-sub">${m.items.length} food${m.items.length === 1 ? "" : "s"}, ${r0(m.totals.kcal)} kcal, <span class="mp">P</span> ${r0(m.totals.protein)}</div></button>
+        <button class="btn btn-sm quick-add" data-mlog="${m.id}" aria-label="Add ${esc(m.name)}">+ Add</button></div>`;
+    const norm_ = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     const onlineDone = new Set();
     const TABS = [["all", "All"], ["fav", "Favourites"], ["recipe", "Recipes"], ["mine", "My foods"]];
     const inTab = (f) => tab === "all" || (tab === "fav" && f.favorite) || (tab === "recipe" && f.source === "recipe")
@@ -173,7 +179,8 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
       const shown = cat ? favs.foods.filter((f) => f.category === cat) : favs.foods;
       const seen = new Set([...usual, ...favs.foods].map((f) => f.id));
       const recent = results.filter((f) => !seen.has(f.id));   // no food twice on the same screen
-      return `${usual.length ? `<h2 style="margin-top:14px">Usual for ${mealName.toLowerCase()}</h2>
+      return `${meals.length ? `<h2 style="margin-top:14px">Meals</h2>${meals.slice(0, 6).map(mealRow).join("")}` : ""}
+        ${usual.length ? `<h2 style="margin-top:14px">Usual for ${mealName.toLowerCase()}</h2>
           ${usual.map((f) => row(f, `${num(f.usual_grams)} ${f.unit}, ${r0(f.kcal * f.usual_grams / 100)} kcal, ${f.times_at_meal}× at ${mealName.toLowerCase()}`)).join("")}` : ""}
         ${favs.foods.length ? `<h2 style="margin-top:14px">Favourites</h2>
           ${favs.categories.length ? `<div class="chips-row">${["", ...favs.categories].map((c) => `<button class="btn btn-sm ${c === cat ? "btn-primary" : ""}" data-cat="${esc(c)}">${c ? esc(c) : "All"}</button>`).join("")}</div>` : ""}
@@ -197,7 +204,9 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
       if (!term) { fl.innerHTML = home(); return; }
       // Like MyFitnessPal: one list, your foods first, the database below; tabs to narrow it down
       const shown = results.filter(inTab);
+      const mealHits = tab === "all" ? meals.filter((m) => norm_(term).split(/\s+/).every((w) => norm_(m.name).includes(w))) : [];
       fl.innerHTML = `<div class="chips-row">${TABS.map(([k, l]) => `<button class="btn btn-sm ${k === tab ? "btn-primary" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>`
+        + mealHits.map(mealRow).join("")
         + (shown.map((f) => row(f, `${r0(f.kcal)} kcal, <span class="mp">P</span> ${num(f.protein)} <span class="mc">C</span> ${num(f.carbs)} <span class="mf">F</span> ${num(f.fat)} per 100 ${f.unit}${f.brand ? `, ${esc(f.brand)}` : ""}${f.times ? `, ${f.times}× logged` : ""}`)).join("")
         || (tab !== "all" ? `<p class="muted small" style="margin-top:10px">Nothing here for "${esc(term)}". Try All.</p>` : ""))
         + (searching ? `<p class="muted small" style="margin-top:10px">Searching Open Food Facts...</p>` : "")
@@ -241,9 +250,42 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
         $("#fq", body).blur();
         if (term) searchOnlineNow();
       };
-      Promise.all([api(`nutrition/suggestions?user=${U()}&meal=${meal}&day=${day}`), api(`foods/favorites?user=${U()}`)])
-        .then(([u, fv]) => { usual = u; favs = fv; if (!term) find(false); }).catch(() => {});
+      Promise.all([api(`nutrition/suggestions?user=${U()}&meal=${meal}&day=${day}`), api(`foods/favorites?user=${U()}`), api(`meals?user=${U()}`)])
+        .then(([u, fv, ms]) => { usual = u; favs = fv; meals = ms; if (!term) find(false); }).catch(() => {});
       find(false);
+    };
+    const logMeal = async (m, factor, b) => {
+      if (b) b.disabled = true;
+      try { await api(`meals/${m.id}/log`, { method: "POST", body: { user: S.user, day, meal, factor } }); toast(`${m.name} added`); close(true); }
+      catch (e) { if (b) b.disabled = false; fail(e); }
+    };
+    // A saved meal before adding it: its foods and the portion (you may eat more or less than when it was saved)
+    const mealPreview = (m) => {
+      let factor = 1;
+      const render = () => {
+        body.innerHTML = `<div class="spread"><button class="btn-link" data-back>Back</button><button class="btn-link" data-x>Close</button></div>
+          <h1 style="margin:4px 0 2px">${esc(m.name)}</h1>
+          <p class="small muted">${m.shared ? `Shared${m.created_by !== S.user ? ` by ${esc(m.created_by)}` : ""}` : "Only you"}. ${r0(m.totals.kcal * factor)} kcal, <span class="mp">P</span> ${r0(m.totals.protein * factor)} <span class="mc">C</span> ${r0(m.totals.carbs * factor)} <span class="mf">F</span> ${r0(m.totals.fat * factor)}</p>
+          <div class="list">${m.items.map((i) => `<div class="item spread"><span>${esc(i.name)}</span><span class="muted">${num(Math.round(i.grams * factor))} ${i.unit}</span></div>`).join("")}</div>
+          <p class="small muted" style="margin:14px 0 4px">Portion</p>
+          <div class="chips-row">${[0.5, 0.75, 1, 1.25, 1.5].map((f) => `<button class="btn btn-sm ${f === factor ? "btn-primary" : ""}" data-f="${f}">${f * 100}%</button>`).join("")}</div>
+          <button class="btn btn-primary btn-block btn-big" data-addmeal style="margin-top:14px">Add to ${mealName.toLowerCase()}</button>
+          ${m.created_by === S.user ? `<button class="btn btn-block btn-danger" data-delmeal style="margin-top:8px">Delete this meal</button>` : ""}`;
+      };
+      render();
+      body.onclick = async (ev) => {
+        const b = ev.target.closest("button");
+        if (!b) return;
+        if (b.hasAttribute("data-x")) return close(null);
+        if (b.hasAttribute("data-back")) { body.onclick = searchClick; return search(); }
+        if (b.dataset.f) { factor = Number(b.dataset.f); return render(); }
+        if (b.hasAttribute("data-addmeal")) return logMeal(m, factor, b);
+        if (b.hasAttribute("data-delmeal")) {
+          if (!confirm(`Delete "${m.name}"? Foods already logged stay.`)) return;
+          await api(`meals/${m.id}`, { method: "DELETE" }).catch(fail);
+          meals = meals.filter((x) => x.id !== m.id); toast("Meal deleted"); body.onclick = searchClick; return search();
+        }
+      };
     };
     const amount = (f, g0 = null) => {
       let g = g0 || f.usual_grams || f.last_grams || f.serving_g || 100;
@@ -478,6 +520,8 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
         catch (e) { b.disabled = false; fail(e); }
         return;
       }
+      if (b.dataset.mlog) return logMeal(meals.find((m) => m.id == b.dataset.mlog), 1, b);
+      if (b.dataset.meal) return mealPreview(meals.find((m) => m.id == b.dataset.meal));
       if (b.dataset.food) return amount(pool().find((f) => f.id == b.dataset.food));
       if (b.hasAttribute("data-scan")) {
         const code = await scanBarcode();
@@ -500,7 +544,8 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
 // Week: the 7 days ending on `end`. Averages over the days you logged (an empty day is a missing log, not a fast).
 async function viewFoodWeek(endArg) {
   const end = endArg && /^\d{4}-\d{2}-\d{2}$/.test(endArg) ? endArg : isoDay(new Date());
-  const [hist, goals] = await Promise.all([api(`nutrition/history?user=${U()}&days=7&until=${end}`), api(`nutrition/goals?user=${U()}`)]);
+  const [hist, goals, energy] = await Promise.all([api(`nutrition/history?user=${U()}&days=7&until=${end}`), api(`nutrition/goals?user=${U()}`),
+    api(`body/energy?user=${U()}`).catch(() => null)]);
   const days = Array.from({ length: 7 }, (_, i) => shiftDay(end, i - 6));
   const by = Object.fromEntries(hist.map((h) => [h.day, h]));
   const n = hist.length;
@@ -522,6 +567,7 @@ async function viewFoodWeek(endArg) {
       ${proteinDays != null || kcalDays != null ? `<div class="figures" style="margin-top:16px">
         ${proteinDays != null ? `<div class="figure"><b>${proteinDays}/${n}</b><span class="small muted">days with protein on goal</span></div>` : ""}
         ${kcalDays != null ? `<div class="figure"><b>${kcalDays}/${n}</b><span class="small muted">days within 10% of calories</span></div>` : ""}</div>` : ""}
+      ${energy ? `<h2 class="spread"><span>Maintenance</span><a class="btn-link small" href="#/weight">Weight</a></h2>${energyBlock(energy)}` : ""}
       <h2>Calories per day</h2>
       <div class="week-bars" role="img" aria-label="Calories per day">
         ${g.kcal ? `<div class="goal-line" style="bottom:${(g.kcal / top) * 100}%"><span>${r0(g.kcal)}</span></div>` : ""}
@@ -533,6 +579,172 @@ async function viewFoodWeek(endArg) {
       <div class="list">${days.slice().reverse().filter((d) => by[d]).map((d) => `<a class="item spread" style="gap:12px" href="#/food/${d}">
         <span>${dayLabel(d)}</span><span class="small"><b>${r0(by[d].kcal)}</b> kcal, <span class="mp">P</span> ${r0(by[d].protein)} <span class="mc">C</span> ${r0(by[d].carbs)} <span class="mf">F</span> ${r0(by[d].fat)}</span></a>`).join("")}</div>`
       : `<p class="muted" style="margin-top:18px">Nothing logged these 7 days.</p>`}`;
+  view.onclick = async (ev) => {
+    const b = ev.target.closest("button");
+    if (b?.hasAttribute("data-apply")) { await api(`body/energy/apply?user=${U()}`, { method: "POST" }).then(() => toast("Calorie goal updated")).catch(fail); route(); }
+  };
+}
+
+// ---------- body weight ----------
+const kgText = (v) => `${num(Math.round(v * 10) / 10)} kg`;
+const signed = (v, d = 1) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${num(Math.abs(Math.round(v * 10 ** d) / 10 ** d))}`;
+
+// Quick weigh-in: starts from the last weight, ±0.1 kg steps, one Save
+function weightSheet(start) {
+  return new Promise((resolve) => {
+    let kg = start || 75;
+    const sh = openSheet("");
+    const body = sh.querySelector(".sheet-body");
+    const done = (v) => { closeSheet(); resolve(v); };
+    sh.onclick = (ev) => { if (ev.target === sh) done(false); };
+    body.innerHTML = `<div class="spread"><h1 style="margin:0">Weight today</h1><button class="btn-link" data-x>Close</button></div>
+      <p class="small muted">Same conditions every day: morning, after the toilet, before eating. The trend smooths the rest.</p>
+      <div class="stepper"><button class="btn" data-d="-0.1" aria-label="0.1 kg less">−</button>
+        <label class="field" style="flex:1">kg<input id="wk" inputmode="decimal" value="${num(kg)}"></label>
+        <button class="btn" data-d="0.1" aria-label="0.1 kg more">+</button></div>
+      <button class="btn btn-primary btn-block btn-big" data-save style="margin-top:14px">Save weight</button>`;
+    body.onclick = async (ev) => {
+      const b = ev.target.closest("button");
+      if (!b) return;
+      if (b.hasAttribute("data-x")) return done(false);
+      if (b.dataset.d) { kg = Math.round(((parseNum($("#wk", body).value) || kg) + Number(b.dataset.d)) * 10) / 10; $("#wk", body).value = num(kg); return; }
+      if (b.hasAttribute("data-save")) {
+        kg = parseNum($("#wk", body).value);
+        if (!(kg > 20 && kg < 400)) return toast("Type the weight in kg");
+        b.disabled = true;
+        try { await api("body/weight", { method: "PUT", body: { user: S.user, day: isoDay(new Date()), kg } }); toast("Weight saved"); done(true); }
+        catch (e) { b.disabled = false; fail(e); }
+      }
+    };
+  });
+}
+
+// Weight and trend over 90 days: dots are weigh-ins, the line is the trend
+function weightChart(entries) {
+  if (entries.length < 2) return "";
+  const W = 354, H = 170, P = 8;
+  const t0 = new Date(entries[0].day).getTime(), t1 = new Date(entries.at(-1).day).getTime() || t0 + 1;
+  const vals = entries.flatMap((e) => [e.kg, e.trend]);
+  const lo = Math.min(...vals) - 0.3, hi = Math.max(...vals) + 0.3;
+  const x = (d) => P + ((new Date(d).getTime() - t0) / Math.max(1, t1 - t0)) * (W - 2 * P);
+  const y = (v) => P + (1 - (v - lo) / (hi - lo)) * (H - 2 * P);
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Weight and trend, ${entries.length} weigh-ins">
+    ${entries.map((e) => `<circle cx="${x(e.day).toFixed(1)}" cy="${y(e.kg).toFixed(1)}" r="3" style="fill:var(--dust)"/>`).join("")}
+    <polyline fill="none" style="stroke:var(--blue-text)" stroke-width="3" stroke-linejoin="round" points="${entries.map((e) => `${x(e.day).toFixed(1)},${y(e.trend).toFixed(1)}`).join(" ")}"/>
+  </svg>
+  <div class="axis"><span>${fmtDate(entries[0].day + "T12:00:00")}</span><span>${kgText(lo + 0.3)} to ${kgText(hi - 0.3)}</span><span>${fmtDate(entries.at(-1).day + "T12:00:00")}</span></div>`;
+}
+
+// What the numbers say about calories: maintenance from intake and weight change, and the suggested goal
+function energyBlock(e) {
+  if (!e) return "";
+  if (e.status !== "ready") {
+    const bits = [["weigh_ins", "weigh-ins"], ["span_days", "days between first and last"], ["food_days", "full days of food logged"]]
+      .map(([k, l]) => `${Math.min(e.have[k], e.need[k])} of ${e.need[k]} ${l}`);
+    return `<p class="muted small">Your maintenance calories need about 2 weeks of data (last ${e.window_days} days): ${bits.join(", ")}. Weigh in most mornings and log full days.</p>`;
+  }
+  const diff = e.difference;
+  return `<div class="figures">
+      <div class="figure"><b>${num(e.maintenance)}</b><span class="small muted">kcal a day keeps your weight (estimated)</span></div>
+      <div class="figure"><b>${signed(e.rate_kg_week, 2)}</b><span class="small muted">kg a week lately, eating ${num(e.intake_avg)} kcal</span></div></div>
+    <p class="small" style="margin-top:10px">For ${e.goal_rate === 0 ? "keeping your weight" : `${signed(e.goal_rate, 2)} kg a week`}: <b>${num(e.target)} kcal a day</b>${diff == null ? "" : Math.abs(diff) < 50 ? ", your goal already fits." : ` (${signed(diff, 0)} on your goal).`}</p>
+    ${diff == null || Math.abs(diff) >= 50 ? `<button class="btn btn-block btn-primary" data-apply style="margin-top:8px">Use ${num(e.target)} kcal as my goal</button>
+      <p class="small muted" style="margin-top:6px">Protein and fat goals stay; carbs take the difference.</p>` : ""}`;
+}
+
+async function viewWeight() {
+  const [w, e] = await Promise.all([api(`body/weight?user=${U()}&days=90`), api(`body/energy?user=${U()}`)]);
+  const RATES = [-0.5, -0.25, 0, 0.25, 0.5];
+  view.innerHTML = `
+    <div class="spread"><h1 style="margin:0">Weight</h1><button class="btn btn-sm btn-primary" data-log>${w.logged_today ? "Edit today" : "Log weight"}</button></div>
+    ${w.latest ? `<div class="figures" style="margin-top:14px">
+        <div class="figure"><b>${kgText(w.latest.trend)}</b><span class="small muted">trend (today's weigh-in ${kgText(w.latest.kg)})</span></div>
+        <div class="figure"><b>${w.change_7d == null ? "–" : signed(w.change_7d, 1)}</b><span class="small muted">kg in a week</span></div></div>
+      <div style="margin-top:12px">${weightChart(w.entries)}</div>` : `<p class="muted" style="margin-top:14px">No weigh-ins yet. One a day, in the morning, is enough.</p>`}
+    <h2>Goal</h2>
+    <div class="chips-row" role="radiogroup" aria-label="Weight change per week">${RATES.map((r) => `<button class="btn btn-sm ${r === w.goal_rate ? "btn-primary" : ""}" role="radio" aria-checked="${r === w.goal_rate}" data-rate="${r}">${r === 0 ? "Keep" : `${signed(r, 2)} kg/wk`}</button>`).join("")}</div>
+    <h2>Calories</h2>
+    ${energyBlock(e)}
+    ${w.entries.length ? `<h2>Weigh-ins</h2><div class="list">${w.entries.slice().reverse().slice(0, 30).map((x) => `<div class="item spread">
+        <span>${dayLabel(x.day)}</span><span><b>${kgText(x.kg)}</b> <span class="small muted">trend ${kgText(x.trend)}</span>
+        <button class="btn-link" data-del="${x.day}" aria-label="Remove ${dayLabel(x.day)}" style="margin-left:8px">Remove</button></span></div>`).join("")}</div>` : ""}`;
+  view.onclick = async (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.hasAttribute("data-log")) { if (await weightSheet(w.latest?.kg)) route(); return; }
+    if (b.dataset.rate) { await api("body/goal-rate", { method: "PUT", body: { user: S.user, kg_per_week: Number(b.dataset.rate) } }).catch(fail); return route(); }
+    if (b.hasAttribute("data-apply")) { await api(`body/energy/apply?user=${U()}`, { method: "POST" }).then(() => toast("Calorie goal updated")).catch(fail); return route(); }
+    if (b.dataset.del) { await api(`body/weight?user=${U()}&day=${b.dataset.del}`, { method: "DELETE" }).catch(fail); return route(); }
+  };
+}
+
+// Save what you logged in a meal as a saved meal (shared by default, so the other person can log it too)
+function saveMealSheet(day, meal, items, others) {
+  let shared = true;
+  const mealName = Object.fromEntries(MEALS)[meal];
+  const sh = openSheet("");
+  const body = sh.querySelector(".sheet-body");
+  sh.onclick = (ev) => { if (ev.target === sh) closeSheet(); };
+  const render = (name = "") => {
+    body.innerHTML = `<div class="spread"><h1 style="margin:0">Save as meal</h1><button class="btn-link" data-x>Close</button></div>
+      <p class="small muted">${items.length} food${items.length === 1 ? "" : "s"} from ${mealName.toLowerCase()}, ${r0(items.reduce((a, x) => a + x.kcal, 0))} kcal. Next time it is one tap.</p>
+      <label class="field">Name<input id="mn" value="${esc(name)}" placeholder="e.g. Arroz de frango" maxlength="80" enterkeyhint="done"></label>
+      ${others.length ? `<div class="seg" role="radiogroup" aria-label="Who sees it" style="margin-top:12px">
+        <button role="radio" data-sh="1" aria-checked="${shared}" class="${shared ? "on" : ""}">Shared with ${esc(others.join(", "))}</button>
+        <button role="radio" data-sh="0" aria-checked="${!shared}" class="${shared ? "" : "on"}">Only me</button></div>` : ""}
+      <button class="btn btn-primary btn-block btn-big" data-save style="margin-top:14px">Save meal</button>`;
+  };
+  render();
+  body.onclick = async (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.hasAttribute("data-x")) return closeSheet();
+    if (b.dataset.sh) { shared = b.dataset.sh === "1"; return render($("#mn", body).value); }
+    if (b.hasAttribute("data-save")) {
+      const name = $("#mn", body).value.trim();
+      if (!name) return toast("Give the meal a name");
+      b.disabled = true;
+      try {
+        await api("meals", { method: "POST", body: { user: S.user, name, shared, from_day: day, from_meal: meal } });
+        closeSheet(); toast(`Saved: find it under Meals when you add food`);
+      } catch (e) { b.disabled = false; fail(e); }
+    }
+  };
+}
+
+// Copy a meal you ate together into the other person's log, at their portion
+function shareMealSheet(day, meal, items, others) {
+  return new Promise((resolve) => {
+    let factor = 1, to = others[0];
+    const mealName = Object.fromEntries(MEALS)[meal];
+    const sh = openSheet("");
+    const body = sh.querySelector(".sheet-body");
+    const done = (v) => { closeSheet(); resolve(v); };
+    sh.onclick = (ev) => { if (ev.target === sh) done(false); };
+    const kcal = items.reduce((a, x) => a + x.kcal, 0);
+    const render = () => {
+      body.innerHTML = `<div class="spread"><h1 style="margin:0">Copy to ${others.length === 1 ? esc(to) : "..."}</h1><button class="btn-link" data-x>Close</button></div>
+        <p class="small muted">Your ${mealName.toLowerCase()} (${items.length} food${items.length === 1 ? "" : "s"}) goes to their ${mealName.toLowerCase()} on ${dayLabel(day).toLowerCase()}.</p>
+        ${others.length > 1 ? `<div class="chips-row">${others.map((u) => `<button class="btn btn-sm ${u === to ? "btn-primary" : ""}" data-to="${esc(u)}">${esc(u)}</button>`).join("")}</div>` : ""}
+        <p class="small muted" style="margin:12px 0 4px">Their portion</p>
+        <div class="chips-row">${[0.5, 0.75, 1, 1.25, 1.5].map((f) => `<button class="btn btn-sm ${f === factor ? "btn-primary" : ""}" data-f="${f}">${f * 100}%</button>`).join("")}</div>
+        <p class="small" style="margin-top:8px">${r0(kcal * factor)} kcal for ${esc(to)}</p>
+        <button class="btn btn-primary btn-block btn-big" data-go style="margin-top:12px">Copy to ${esc(to)}</button>`;
+    };
+    render();
+    body.onclick = async (ev) => {
+      const b = ev.target.closest("button");
+      if (!b) return;
+      if (b.hasAttribute("data-x")) return done(false);
+      if (b.dataset.to) { to = b.dataset.to; return render(); }
+      if (b.dataset.f) { factor = Number(b.dataset.f); return render(); }
+      if (b.hasAttribute("data-go")) {
+        b.disabled = true;
+        try { await api("nutrition/copy", { method: "POST", body: { user: S.user, from_day: day, to_day: day, meal, to_user: to, factor } }); done(true); }
+        catch (e) { b.disabled = false; fail(e); }
+      }
+    };
+  });
 }
 
 async function viewFood(dayArg) {
@@ -542,6 +754,7 @@ async function viewFood(dayArg) {
     api(`nutrition/day?user=${U()}&day=${day}`), api(`nutrition/day?user=${U()}&day=${shiftDay(day, -1)}`),
   ]);
   const g = d.goals || {};
+  const others = S.config.users.filter((u) => u !== S.user);
   view.innerHTML = `
     <div class="spread"><h1 style="margin:0">Food</h1>
       <div class="row"><a class="icon-btn btn" href="#/food/${shiftDay(day, -1)}" aria-label="Previous day">‹</a>
@@ -558,7 +771,9 @@ async function viewFood(dayArg) {
       return `<h2 class="spread"><span>${label}</span><span class="small muted">${items.length ? `${r0(kcal)} kcal` : ""}</span></h2>
         <div class="list">${items.map((x) => `<button class="pick" data-entry="${x.id}"><div class="spread"><span>${esc(x.name)}</span><span class="muted">${r0(x.kcal)}</span></div>
           <div class="item-sub">${num(x.grams)} ${x.unit}, <span class="mp">P</span> ${r0(x.protein)} <span class="mc">C</span> ${r0(x.carbs)} <span class="mf">F</span> ${r0(x.fat)}</div></button>`).join("")}</div>
-        <div class="row"><button class="btn-link" data-add="${m}">Add</button>
+        <div class="row" style="flex-wrap:wrap;column-gap:20px"><button class="btn-link" data-add="${m}">Add</button>
+          ${items.length ? `<button class="btn-link" data-savemeal="${m}">Save as meal</button>
+            ${others.length ? `<button class="btn-link" data-share="${m}">Copy to ${others.length === 1 ? esc(others[0]) : "..."}</button>` : ""}` : ""}
           ${!items.length && prev.meals[m].length ? `<button class="btn-link" data-repeat="${m}">Repeat yesterday (${r0(prev.meals[m].reduce((a, x) => a + x.kcal, 0))} kcal)</button>` : ""}</div>`;
     }).join("")}
     <button class="btn btn-block" data-goals style="margin-top:28px">${g.kcal ? "Edit goals" : "Set daily goals"}</button>
@@ -571,6 +786,8 @@ async function viewFood(dayArg) {
     try {
       if (b.hasAttribute("data-quick")) { if (await addFoodFlow(day, mealNow(), d)) reload(); return; }
       if (b.dataset.add) { if (await addFoodFlow(day, b.dataset.add, d)) reload(); return; }
+      if (b.dataset.savemeal) return saveMealSheet(day, b.dataset.savemeal, d.meals[b.dataset.savemeal], others);
+      if (b.dataset.share) { if (await shareMealSheet(day, b.dataset.share, d.meals[b.dataset.share], others)) toast("Copied"); return; }
       if (b.dataset.repeat) { await api("nutrition/copy", { method: "POST", body: { user: S.user, from_day: shiftDay(day, -1), to_day: day, meal: b.dataset.repeat } }); toast("Added"); return reload(); }
       if (b.dataset.entry) {
         const x = Object.values(d.meals).flat().find((e) => e.id == b.dataset.entry);

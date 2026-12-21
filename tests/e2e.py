@@ -256,6 +256,17 @@ def main():
             expect(page.locator("#view")).to_contain_text("1 of 2 this week")
             expect(page.locator("#view")).to_contain_text("Bike, 35 min")
             shot("cardio")
+            # The cardio plan lives in Routines: 3 x 40 min at 120 to 150 bpm
+            page.locator("#view").get_by_role("link", name="Edit", exact=True).click()
+            page.get_by_role("button", name="Edit", exact=True).click()
+            page.locator(".sheet").get_by_role("button", name="3 a week").click()
+            page.locator("#pm").fill("40")
+            page.locator("#pl").fill("120")
+            page.locator("#ph").fill("150")
+            page.locator(".sheet").get_by_role("button", name="Save plan").click()
+            expect(page.locator("#view")).to_contain_text("3 × 40 min, treadmill, 120 to 150 bpm")
+            page.get_by_role("link", name="‹ Train").click()
+            expect(page.locator("#view")).to_contain_text("1 of 3 this week")
 
             # Machines: name two cable towers on the exercise, then pick one inside a workout
             page.locator('#tabs a[data-tab="progress"]').click()
@@ -369,9 +380,41 @@ def main():
             page.get_by_role("tab", name="Week").click()
             expect(page.locator("#view")).to_contain_text("Daily average")
             expect(page.locator("#view")).to_contain_text("1 logged day")
+            expect(page.locator("#view")).to_contain_text("maintenance calories need about 2 weeks")
             shot("food-week")
+            # A dinner eaten together: save it as a meal (shared) and copy it to Sofia at 75%
+            page.get_by_role("tab", name="Day").click()
+            page.locator('[data-savemeal="snack"]').click()
+            page.locator("#mn").fill("Batido da tarde")
+            page.locator(".sheet").get_by_role("button", name="Save meal").click()
+            page.locator('[data-share="snack"]').click()
+            page.locator(".sheet").get_by_role("button", name="75%").click()
+            page.locator(".sheet").get_by_role("button", name="Copy to Sofia").click()
+            expect(page.locator("#toast")).to_contain_text("Copied")
+            # the saved meal is one tap away when adding food
+            page.locator('[data-add="dinner"]').click()
+            expect(page.locator(".sheet")).to_contain_text("Meals")
+            shot("meals")
+            page.locator(".sheet").get_by_role("button", name="Add Batido da tarde").click()
+            expect(page.locator("#view")).to_contain_text("Batido de banana")
+            # Body weight from Home
+            page.locator('#tabs a[data-tab="home"]').click()
+            page.locator("#view").get_by_role("button", name="Log weight").click()
+            page.locator("#wk").fill("78,4")
+            page.locator(".sheet").get_by_role("button", name="Save weight").click()
+            expect(page.locator("#view")).to_contain_text("78.4 kg")
+            page.locator("#view").get_by_role("link", name=re.compile("Weight")).click()
+            expect(page.locator("#view")).to_contain_text("trend")
+            page.get_by_role("radio", name="+0.25 kg/wk").click()
+            expect(page.get_by_role("radio", name="+0.25 kg/wk")).to_have_attribute("aria-checked", "true")
+            shot("weight")
+            # Sets per muscle this week
+            page.goto(base + "#/progress/muscles")
+            expect(page.locator("#view")).to_contain_text("Chest")
+            shot("muscles")
             # Accessibility floor on the main screens: nothing under 24 px, readable contrast, no sideways scroll
-            for route_ in ("#/", "#/train", "#/food", "#/foodweek", "#/progress", "#/progress/exercises", "#/routines", "#/me"):
+            for route_ in ("#/", "#/train", "#/food", "#/foodweek", "#/weight", "#/progress", "#/progress/muscles",
+                           "#/progress/exercises", "#/routines", "#/me"):
                 page.goto(base + route_)
                 page.wait_for_timeout(400)
                 found = page.evaluate(AUDIT_JS)

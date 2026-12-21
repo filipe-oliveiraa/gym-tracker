@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .core import check_user, ex, now, q, q1
+from .core import check_user, ex, now, put_setting, q, q1, setting, week_start
 
 router = APIRouter()
 
@@ -29,13 +29,24 @@ class CardioGoal(BaseModel):
     per_week: int = Field(ge=0, le=14)
 
 
-def setting(user, key, default=None):
-    r = q1("SELECT value FROM user_settings WHERE user = ? AND key = ?", (user, key))
-    return r["value"] if r else default
+Kind = Literal["Treadmill", "Bike", "Elliptical", "Stairs", "Outdoor", "Other"]
 
 
-def week_start(day: date) -> date:
-    return day - timedelta(days=day.weekday())  # Monday
+class CardioPlan(BaseModel):
+    """The cardio part of a plan, e.g. 2 x 35 min at 120 to 150 bpm. Logging a session starts from it."""
+    user: str
+    per_week: int = Field(2, ge=0, le=14)
+    minutes: int = Field(35, ge=1, le=600)
+    kind: Kind = "Treadmill"
+    bpm_min: int | None = Field(None, ge=40, le=230)
+    bpm_max: int | None = Field(None, ge=40, le=230)
+
+
+def plan_of(user):
+    num = lambda k, d: int(v) if (v := setting(user, k, d)) not in (None, "") else None  # noqa: E731
+    return {"per_week": num("cardio_per_week", "2"), "minutes": num("cardio_minutes", "35"),
+            "kind": setting(user, "cardio_kind", "Treadmill"), "bpm_min": num("cardio_bpm_min", None),
+            "bpm_max": num("cardio_bpm_max", None)}
 
 
 @router.get("/api/cardio", tags=["Cardio"], summary="Cardio sessions and this week's count")
@@ -50,7 +61,8 @@ def list_cardio(user: str, days: int = Query(7, ge=1, le=400),
     today = datetime.now(UTC).astimezone().date()
     week = q1("SELECT COUNT(*) AS n, COALESCE(SUM(minutes), 0) AS m FROM cardio WHERE user = ? AND day >= ? AND day <= ?",
               (user, week_start(today).isoformat(), today.isoformat()))
-    return {"sessions": rows, "goal_per_week": int(setting(user, "cardio_per_week", "2")),
+    plan = plan_of(user)
+    return {"sessions": rows, "goal_per_week": plan["per_week"], "plan": plan,
             "this_week": week["n"], "this_week_minutes": week["m"]}
 
 
@@ -73,6 +85,16 @@ def delete_cardio(cid: int):
 @router.put("/api/cardio/goal", tags=["Cardio"], summary="Sessions per week to aim for")
 def set_cardio_goal(body: CardioGoal):
     check_user(body.user)
-    ex("""INSERT INTO user_settings(user, key, value) VALUES (?, 'cardio_per_week', ?)
-          ON CONFLICT(user, key) DO UPDATE SET value = excluded.value""", (body.user, str(body.per_week)))
+    put_setting(body.user, "cardio_per_week", body.per_week)
     return {"per_week": body.per_week}
+
+
+@router.put("/api/cardio/plan", tags=["Cardio"], summary="Set the cardio plan (sessions a week, minutes, type, zone)")
+def set_cardio_plan(body: CardioPlan):
+    check_user(body.user)
+    if body.bpm_min and body.bpm_max and body.bpm_min > body.bpm_max:
+        raise HTTPException(422, "The lower heart rate must not be above the upper one")
+    for k in ("per_week", "minutes", "kind", "bpm_min", "bpm_max"):
+        v = getattr(body, k)
+        put_setting(body.user, "cardio_" + k, "" if v is None else v)
+    return plan_of(body.user)

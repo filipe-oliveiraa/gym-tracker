@@ -35,3 +35,13 @@
 - Per-exercise "first set is a ramp set" option instead of "Not now" on the go-up hint.
 - Home: a single "this week" line (workouts, cardio, protein days) once there is enough data.
 - Light mode for daylight.
+
+## Next (prioritised, December 2026)
+1. Stagnation: flag an exercise whose estimated 1RM has not moved in 3 to 4 weeks and suggest a change (reps, machine, deload).
+2. Replace an exercise inside a workout (machine taken), keeping its place in the routine and each exercise's history.
+3. Sunday summary through the HA app: workouts, cardio, protein days, weight trend.
+4. HA sensors (calories today, protein left): lock screen gauge widget and evening reminders.
+5. Data safety: move the Pi to an SSD, test one restore of a backup, check the `gym` Tailscale node key does not expire.
+6. Native iOS wrapper (needs an Apple Developer account): Food widget that opens the app, native notifications.
+7. Sofia's profile (routines, goals) when she has a plan; a PIN per person if wanted.
+8. Secondary muscles per exercise for the weekly sets count.

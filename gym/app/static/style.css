@@ -51,6 +51,7 @@ label.field input { margin-top: 4px; }
 /* lists: plain rows with hairlines, not boxes */
 .list { border-top: 1px solid var(--seam); }
 .item { display: block; padding: 14px 0; border-bottom: 1px solid var(--seam); color: var(--chalk); }
+.item.spread { display: flex; }  /* both classes: the row layout wins (rows with an action or a value on the right) */
 .item-title { font-weight: 700; }
 .item-sub { color: var(--dust); font-size: 15px; margin-top: 2px; }
 .chip { display: inline-block; font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 99px;
@@ -275,3 +276,16 @@ section.ex.folded .ex-name { color: var(--dust); }
 .chips-row .btn-sm { min-width: var(--tap); justify-content: center; }
 .sets td.in:has(input[data-f="weight"]) { width: 86px; }  /* "16.25" fits; reps never need more than 3 digits */
 @media (max-width: 380px) { .sets input { font-size: 17px; padding: 8px 0; } .sets td.prev { font-size: 13px; } }
+
+/* sets per muscle: bar with the 10 to 20 band */
+details.mus summary { list-style: none; cursor: pointer; min-height: var(--tap); }
+details.mus summary::-webkit-details-marker { display: none; }
+.mus-bar { position: relative; height: 10px; border-radius: 5px; background: var(--rubber); margin-top: 8px; overflow: hidden; }
+.mus-bar .band { position: absolute; top: 0; bottom: 0; background: var(--seam); }
+.mus-bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--green); }
+.mus-bar .fill.low { background: var(--dust); }
+.mus-bar .fill.high { background: var(--blue); }
+.mus-n { font-weight: 800; }
+.mus-n.ok { color: var(--green); }
+.mus-n.low { color: var(--dust); }
+.mus-n.high { color: var(--blue-text); }

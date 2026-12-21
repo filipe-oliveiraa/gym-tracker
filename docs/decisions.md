@@ -61,3 +61,15 @@ A UX review (docs/ux-review.md) found 43 text colours below WCAG AA and 75 contr
 
 ## run.sh waits for the app instead of exec'ing it
 With `exec uvicorn`, a clean shutdown still ended with exit code 143, because uvicorn re-raises SIGTERM after shutting down. The Supervisor logged "did not handle SIGTERM" on every update. The script now traps SIGTERM, stops the app and tailscaled, and exits 0.
+
+## Maintenance calories from the user's own data
+A fixed calorie goal is a guess. The app estimates maintenance as average intake minus the weight change in energy (7700 kcal per kg) over the last 28 days. The change is a least-squares line through the raw weigh-ins, not the smoothed trend, because the trend lags about 9 days behind a steady change and would understate it over 4 weeks (a test with a known 0.35 kg a week loss caught this). Days logged under 1000 kcal count as incomplete and are left out. It only answers with enough data (8 weigh-ins, 14 days apart, 10 full food days) and never changes the goal by itself: the user applies the suggestion; carbs absorb the difference so protein and fat stay where they were set.
+
+## Meals are shared by default
+Filipe and Sofia often eat the same thing. A saved meal is visible to both unless saved as "Only me". "Copy to Sofia" copies a logged meal into her log with a portion factor, because they do not eat the same amounts.
+
+## The cardio plan lives with the routines
+Cardio is part of the training plan, so its plan (sessions a week, minutes, type, heart-rate zone) is edited in Routines and the log sheet starts from it. It is stored per person in `user_settings`.
+
+## Sets per muscle count the main muscle only
+Exercises have one muscle. Counting secondary muscles (triceps in bench press) would need a muscle map per exercise; the simple count already shows the big gaps. Warm-ups and drop sets are left out.

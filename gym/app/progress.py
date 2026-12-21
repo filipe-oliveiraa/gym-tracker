@@ -1,15 +1,50 @@
 """Dashboard summary and CSV exports."""
 import csv
 import io
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from fastapi.responses import Response
 
-from .core import check_user, e1rm, eff_reps, q, q1
+from .core import check_user, e1rm, eff_reps, local_today, q, q1, week_start
 from .training import done_sets
 
 router = APIRouter()
+
+
+# ---------- sets per muscle ----------
+# The hypertrophy literature counts hard sets per muscle per week; about 10 to 20 is the usual productive range.
+MUSCLE_RANGE = (10, 20)
+
+
+def local_midnight_utc(d):
+    """Start of a local day as a UTC timestamp string, to compare with workouts.started_at."""
+    return datetime.combine(d, time()).astimezone().astimezone(UTC).isoformat()
+
+
+@router.get("/api/progress/muscles", tags=["Progress"], summary="Working sets per muscle in a week")
+def muscles_week(user: str, week: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$",
+                                                       description="Any day of the week (Monday to Sunday); default this week")):
+    """Done working sets (warm-ups and drop sets not counted) per primary muscle of each exercise, Monday to
+    Sunday in local time, with the exercises behind each count. `range` is the usual productive weekly range."""
+    check_user(user)
+    start = week_start(date.fromisoformat(week) if week else local_today())
+    end = start + timedelta(days=7)
+    rows = q("""SELECT e.muscle, e.name, w.started_at FROM sets s JOIN workouts w ON w.id = s.workout_id
+                JOIN exercises e ON e.id = s.exercise_id
+                WHERE w.user = ? AND s.done = 1 AND s.kind = 'normal'
+                  AND w.started_at >= ? AND w.started_at < ?""",
+             (user, local_midnight_utc(start), local_midnight_utc(end)))
+    per = {}
+    for r in rows:
+        m = per.setdefault(r["muscle"], {"muscle": r["muscle"], "sets": 0, "exercises": {}})
+        m["sets"] += 1
+        m["exercises"][r["name"]] = m["exercises"].get(r["name"], 0) + 1
+    out = sorted(per.values(), key=lambda m: (-m["sets"], m["muscle"]))
+    for m in out:
+        m["exercises"] = [{"name": n, "sets": c} for n, c in sorted(m["exercises"].items(), key=lambda x: -x[1])]
+    return {"from": start.isoformat(), "to": (end - timedelta(days=1)).isoformat(), "range": list(MUSCLE_RANGE),
+            "muscles": out, "total_sets": sum(m["sets"] for m in out)}
 
 
 # ---------- dashboard ----------

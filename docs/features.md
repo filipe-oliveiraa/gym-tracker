@@ -30,10 +30,11 @@ Five tabs at the bottom:
 - **Warm-up sets**: tap a set's number to mark it W (yellow); tap again to undo. Warm-ups never count for records or volume, and they come back as warm-ups next time.
 - **Supersets**: "Superset with ..." in the exercise menu links an exercise to the one below (a blue rail and "Superset" label). The next-set ring then goes round by round (set 1 of each, then set 2 of each); there is no rest between exercises of a round ("Now Triceps Pushdown"), the rest starts after the round. "Unlink superset" undoes it.
 - **Go up in weight (double progression)**: give a routine exercise a rep range ("Reps from 10 to 12" in the editor). When a set reached the top of the range last time with the planned RIR left (or no RIR recorded), the workout shows "↑ Go up on sets 1, 2" with the new weight; Apply raises those sets and sets their reps to the bottom of the range; "Not now" hides it for this workout. The next weight is the next one you have used on that exercise and machine (machine stacks: 27, 32, 36), else +1.25 kg per side (barbell plates per side), +2.5 kg (barbell or machine total), +2 kg (dumbbells).
-- **Cardio** (Train > Cardio): log a session (treadmill, bike, elliptical, stairs, outdoor, other), minutes (35 by default) and optional average heart rate, today or on a past day. Train and Home show "1 of 2 this week" (Monday to Sunday); the goal per week is set in the same sheet.
+- **Cardio** (Train > Cardio): log a session (treadmill, bike, elliptical, stairs, outdoor, other), minutes and optional average heart rate, today or on a past day. The **cardio plan** (sessions a week, minutes, usual type, heart-rate zone, e.g. 2 x 35 min at 120 to 150 bpm) is in Routines > Cardio; logging starts from it. Train and Home show "1 of 2 this week" (Monday to Sunday).
 - The rest bar shows what comes next ("Next: set 2, 16.25 × 11, RIR 2"); the exercise name only when the next set is in another exercise.
 - An empty workout that turns out to be one of your routines (most exercises in common) takes the routine's name when you finish it, so History and the rotation see "Push", not "Evening workout". A name you typed is kept.
 - Accessibility: every control is at least 44 px except the narrow set table cells (still above the 24 px minimum), and all text meets WCAG AA contrast. Checked by the e2e test on every run (`tests/ux_audit.js`, `docs/ux-review.md`).
+- **Sets per muscle** (Progress > Muscles): working sets per muscle in a week (Monday to Sunday, ‹ › for other weeks) against the usual 10 to 20 hard sets for growth: grey below, green inside, blue above. Tap a muscle to see which exercises gave the sets. Warm-ups and drop sets do not count; each exercise counts for its main muscle.
 - **Finished exercises fold**: during a workout, once every set of an exercise is ticked and you tick a set somewhere else, it folds to one line ("✓ 4 sets, top 16.25 × 11"). Tap it to open again. Superset partners never fold while you alternate.
 - **Machines** (exercise page > Machines): name the stations you do an exercise on, for example "Big cables" and "Small cables". In the workout a switch under the exercise name picks one; each machine keeps its own "Last time" values and its own records and charts (the exercise page has a machine switch, "All" mixes them), and switching refills the sets you have not ticked yet. A new workout starts on the machine you used last.
 - **Plates** on barbell exercises logged per side: the calculator takes the plates on each side and shows the total with the bar.
@@ -94,3 +95,13 @@ A "Food" tab per person, like MyFitnessPal but on the Pi.
 
 ## API docs
 - "API docs" in Me opens Swagger UI (`/api/docs`): every endpoint, its fields and examples, and "Try it out". Served from the Pi, no internet needed.
+
+## Body weight and calories
+- **Log weight** on Home (one tap, starts from your last weight, ±0.1 kg steps, accepts "78,4"). Home shows the trend and the change in a week, with ✓ once you weighed in today.
+- **Weight page** (Home card, or Me > Weight): weigh-ins as dots and the smoothed trend as a line over 90 days, the goal (lose 0.5 or 0.25 kg a week, keep, gain 0.25 or 0.5), and the list of weigh-ins (remove one if it was wrong).
+- **Maintenance calories, worked out from you**: after about 2 weeks of data in the last 4 weeks (8 weigh-ins, 14 days apart, 10 full days of food), the app compares what you ate with how your weight moved and estimates the calories that keep your weight. With your goal it suggests a daily target ("For +0.25 kg a week: 3150 kcal a day") and "Use 3150 kcal as my goal" updates the calorie goal; protein and fat stay, carbs take the difference. Until there is enough data it says what is missing. Also shown in Food > Week.
+
+## Saved and shared meals
+- **Save as meal** under any meal of the day that has food: name it ("Arroz de frango") and choose "Shared with Sofia" (default) or "Only me".
+- When adding food, **Meals** come first: "+ Add" logs every food at once; tap a meal to see its foods and pick a portion (50% to 150%) before adding. Meals also show in search by name. Shared meals show who made them; you can delete your own.
+- **Copy to Sofia** under a meal you ate together: pick her portion (50% to 150%) and it lands in her same meal on the same day.

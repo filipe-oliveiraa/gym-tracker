@@ -226,6 +226,30 @@ MIGRATIONS: list[tuple[int, str]] = [
             PRIMARY KEY (user, key)
         )
     """),
+    # Body weight per day (trend and maintenance estimate) and saved meals, shared between people or not.
+    (12, """
+        CREATE TABLE IF NOT EXISTS body_weights (
+            user TEXT NOT NULL,
+            day TEXT NOT NULL,
+            kg REAL NOT NULL,
+            created_at TEXT,
+            PRIMARY KEY (user, day)
+        );
+        CREATE TABLE IF NOT EXISTS meals (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            created_by TEXT NOT NULL,
+            shared INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS meal_items (
+            meal_id INTEGER NOT NULL REFERENCES meals(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL,
+            food_id INTEGER NOT NULL REFERENCES foods(id),
+            grams REAL NOT NULL,
+            PRIMARY KEY (meal_id, position)
+        )
+    """),
 ]
 
 

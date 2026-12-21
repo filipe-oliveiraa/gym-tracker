@@ -3,7 +3,7 @@ import json
 import os
 import sqlite3
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "1.14.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "1.15.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 VERSION = os.environ.get("GYM_VERSION", "dev")
 _conn = None
 _lock = threading.RLock()
@@ -148,3 +148,23 @@ def norm(text):
     """Lowercase, accents removed: 'Maçã' and 'maca' match."""
     import unicodedata
     return "".join(c for c in unicodedata.normalize("NFKD", (text or "").lower()) if not unicodedata.combining(c))
+
+
+def setting(user, key, default=None):
+    """A per-person setting from `user_settings` (cardio goal, weight goal rate, ...)."""
+    r = q1("SELECT value FROM user_settings WHERE user = ? AND key = ?", (user, key))
+    return r["value"] if r else default
+
+
+def put_setting(user, key, value):
+    ex("""INSERT INTO user_settings(user, key, value) VALUES (?, ?, ?)
+          ON CONFLICT(user, key) DO UPDATE SET value = excluded.value""", (user, key, str(value)))
+
+
+def local_today():
+    """Today in the Pi's local time zone (the Supervisor sets TZ)."""
+    return datetime.now(UTC).astimezone().date()
+
+
+def week_start(day):
+    return day - timedelta(days=day.weekday())  # Monday

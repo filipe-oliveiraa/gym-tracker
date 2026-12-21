@@ -838,7 +838,7 @@ def test_module_dependencies_point_down():
     from pathlib import Path
     app_dir = Path(__file__).resolve().parent.parent / "gym" / "app"
     layer = {"generic_foods": -1, "db": 0, "core": 1, "training": 2, "main": 4}  # generic_foods is plain data
-    routers = {"exercises", "routines", "workouts", "progress", "data", "nutrition", "cardio", "rest", "system"}
+    routers = {"exercises", "routines", "workouts", "progress", "data", "nutrition", "body", "cardio", "rest", "system"}
     allowed_router_links = {("data", "routines")}
     for path in app_dir.glob("*.py"):
         mod = path.stem
@@ -885,3 +885,106 @@ def test_empty_workout_takes_the_routine_name(client):
     assert done["name"] == "Push" and done["routine_id"] == rid
     assert empty_workout([ids[0]])["name"].endswith("orkout")      # 1 of 3: not the routine
     assert empty_workout(ids, rename="Treino com a Sofia")["name"] == "Treino com a Sofia"   # your own name stays
+
+
+def test_body_weight_trend_and_maintenance(client):
+    today = date.today()
+    day = lambda n: (today - timedelta(days=n)).isoformat()  # noqa: E731
+    r = client.put("/api/body/weight", json={"user": "Filipe", "day": day(0), "kg": 80.4}).json()
+    assert r["latest"]["kg"] == 80.4 and r["logged_today"] and r["change_7d"] is None
+    assert client.put("/api/body/weight", json={"user": "Filipe", "day": (today + timedelta(days=1)).isoformat(),
+                                                "kg": 80}).status_code == 422
+    e = client.get("/api/body/energy", params={"user": "Filipe"}).json()
+    assert e["status"] == "collecting" and e["have"]["weigh_ins"] == 1
+    # 4 weeks losing 0.05 kg a day (0.35 kg a week) while eating 2200 kcal: maintenance about 2200 + 0.05 x 7700
+    food = client.post("/api/foods", json={"name": "Dieta", "kcal": 100}).json()
+    for n in range(27, 0, -1):
+        client.put("/api/body/weight", json={"user": "Filipe", "day": day(n), "kg": round(80 + 0.05 * n, 2)})
+        client.post("/api/nutrition/entries", json={"user": "Filipe", "day": day(n), "food_id": food["id"], "grams": 2200})
+    client.post("/api/nutrition/entries", json={"user": "Filipe", "day": day(3), "food_id": food["id"], "grams": 300})
+    client.put("/api/body/weight", json={"user": "Filipe", "day": day(0), "kg": 80.0})       # a correction
+    w = client.get("/api/body/weight", params={"user": "Filipe"}).json()
+    assert len(w["entries"]) == 28 and w["latest"]["kg"] == 80.0 and w["change_7d"] < 0
+    client.put("/api/nutrition/goals?user=Filipe", json={"kcal": 2500, "protein": 170, "carbs": 300, "fat": 60})
+    e = client.put("/api/body/goal-rate", json={"user": "Filipe", "kg_per_week": 0.25}).json()
+    assert e["status"] == "ready" and e["goal_rate"] == 0.25
+    assert abs(e["rate_kg_week"] + 0.35) < 0.08
+    assert 2500 <= e["maintenance"] <= 2700                     # 2200 eaten + about 385 burned from the body
+    assert abs(e["target"] - (e["maintenance"] + 275)) <= 10   # +0.25 kg a week = +275 kcal a day
+    g = client.post("/api/body/energy/apply", params={"user": "Filipe"}).json()
+    assert g["kcal"] == e["target"] and g["protein"] == 170 and g["fat"] == 60
+    assert g["carbs"] == round(300 + (e["target"] - 2500) / 4)
+    assert client.get("/api/body/weight", params={"user": "Sofia"}).json()["latest"] is None
+    client.delete("/api/body/weight", params={"user": "Filipe", "day": day(0)})
+    assert not client.get("/api/body/weight", params={"user": "Filipe"}).json()["logged_today"]
+
+
+
+def test_sets_per_muscle_per_week(client):
+    bench, curl, squat = (ex_id(client, n) for n in ("Bench Press", "Dumbbell Curl", "Squat"))
+    w = client.post("/api/workouts", json={"user": "Filipe"}).json()
+    for eid, n in ((bench, 3), (curl, 2), (squat, 1)):
+        w = client.post(f"/api/workouts/{w['id']}/exercises", json={"exercise_id": eid}).json()
+        sets = next(e for e in w["exercises"] if e["exercise_id"] == eid)["sets"]
+        for _ in range(n - len(sets)):
+            client.post("/api/sets", json={"workout_id": w["id"], "exercise_id": eid})
+    w = client.get(f"/api/workouts/{w['id']}").json()
+    for e in w["exercises"]:
+        for s in e["sets"]:
+            client.patch(f"/api/sets/{s['id']}", json={"weight": 20, "reps": 10, "done": True})
+    w = client.post("/api/sets", json={"workout_id": w["id"], "exercise_id": bench}).json()
+    warm = next(e for e in w["exercises"] if e["exercise_id"] == bench)["sets"][-1]
+    client.patch(f"/api/sets/{warm['id']}", json={"kind": "warmup", "weight": 20, "reps": 10, "done": True})  # not counted
+    m = client.get("/api/progress/muscles", params={"user": "Filipe"}).json()
+    by = {x["muscle"]: x["sets"] for x in m["muscles"]}
+    assert by == {"Chest": 3, "Biceps": 2, "Quads": 1} and m["total_sets"] == 6 and m["range"] == [10, 20]
+    assert m["muscles"][0]["exercises"] == [{"name": "Bench Press", "sets": 3}]
+    last_week = (date.today() - timedelta(days=7)).isoformat()
+    assert client.get("/api/progress/muscles", params={"user": "Filipe", "week": last_week}).json()["muscles"] == []
+    assert client.get("/api/progress/muscles", params={"user": "Sofia"}).json()["muscles"] == []
+
+
+
+def test_cardio_plan(client):
+    c = client.get("/api/cardio", params={"user": "Filipe"}).json()
+    assert c["plan"] == {"per_week": 2, "minutes": 35, "kind": "Treadmill", "bpm_min": None, "bpm_max": None}
+    p = client.put("/api/cardio/plan", json={"user": "Filipe", "per_week": 3, "minutes": 40, "kind": "Bike",
+                                             "bpm_min": 120, "bpm_max": 150}).json()
+    assert p == {"per_week": 3, "minutes": 40, "kind": "Bike", "bpm_min": 120, "bpm_max": 150}
+    assert client.get("/api/cardio", params={"user": "Filipe"}).json()["goal_per_week"] == 3
+    assert client.put("/api/cardio/plan", json={"user": "Filipe", "bpm_min": 160, "bpm_max": 120}).status_code == 422
+    assert client.put("/api/cardio/plan", json={"user": "Filipe"}).json()["bpm_min"] is None   # zone cleared
+    assert client.get("/api/cardio", params={"user": "Sofia"}).json()["plan"]["per_week"] == 2
+
+
+def test_saved_meals_shared_and_copied_to_the_other_person(client):
+    rice = client.post("/api/foods", json={"name": "Arroz", "kcal": 130, "carbs": 28}).json()
+    chicken = client.post("/api/foods", json={"name": "Frango", "kcal": 120, "protein": 22}).json()
+    for f, g in ((rice, 250), (chicken, 200)):
+        client.post("/api/nutrition/entries", json={"user": "Filipe", "day": "2026-12-20", "meal": "dinner",
+                                                    "food_id": f["id"], "grams": g})
+    # what we ate together goes to Sofia's log too, at her portion
+    d = client.post("/api/nutrition/copy", json={"user": "Filipe", "from_day": "2026-12-20", "to_day": "2026-12-20",
+                                                 "meal": "dinner", "to_user": "Sofia", "factor": 0.8}).json()
+    assert d["user"] == "Sofia" and [x["grams"] for x in d["meals"]["dinner"]] == [200, 160]
+    # save it as a meal straight from the log; shared by default
+    m = client.post("/api/meals", json={"user": "Filipe", "name": "Arroz de frango", "from_day": "2026-12-20",
+                                        "from_meal": "dinner"}).json()
+    assert m["shared"] and [i["grams"] for i in m["items"]] == [250, 200] and m["totals"]["kcal"] == 565
+    private = client.post("/api/meals", json={"user": "Filipe", "name": "Batido", "shared": False,
+                                              "items": [{"food_id": rice["id"], "grams": 50}]}).json()
+    assert [x["name"] for x in client.get("/api/meals", params={"user": "Sofia"}).json()] == ["Arroz de frango"]
+    assert len(client.get("/api/meals", params={"user": "Filipe"}).json()) == 2
+    # Sofia logs it with one tap, at 80%
+    d = client.post(f"/api/meals/{m['id']}/log", json={"user": "Sofia", "day": "2026-12-21", "meal": "lunch",
+                                                        "factor": 0.8}).json()
+    assert [x["grams"] for x in d["meals"]["lunch"]] == [200, 160]
+    assert client.get("/api/meals", params={"user": "Sofia"}).json()[0]["uses"] == 2
+    upd = client.put(f"/api/meals/{private['id']}", json={"user": "Filipe", "name": "Batido", "shared": True,
+                                                          "items": [{"food_id": chicken["id"], "grams": 100}]}).json()
+    assert upd["shared"] and upd["items"][0]["name"] == "Frango"
+    assert client.post("/api/meals", json={"user": "Filipe", "name": "Vazio"}).status_code == 422
+    assert len(client.get("/api/meals", params={"user": "Filipe"}).json()) == 2            # nothing half-created
+    client.delete(f"/api/meals/{private['id']}")
+    assert client.post(f"/api/meals/{private['id']}/log", json={"user": "Filipe", "day": "2026-12-21",
+                                                                 "meal": "lunch"}).status_code == 404

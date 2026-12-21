@@ -461,6 +461,8 @@ class CopyIn(BaseModel):
     from_day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     to_day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     meal: Meal | None = Field(None, description="Only this meal; all meals if omitted")
+    to_user: str | None = Field(None, description="Copy into another person's log (a meal you ate together)")
+    factor: float = Field(1.0, gt=0, le=5, description="Portion: 0.8 = they ate 80% of your amounts")
 
 
 class Goals(BaseModel):
@@ -528,7 +530,11 @@ def delete_entry(eid: int):
 
 @router.post("/api/nutrition/copy", tags=["Nutrition"], summary="Repeat a meal or a whole day")
 def copy_entries(body: CopyIn):
+    """Repeat a meal or a day, for yourself or for the other person (`to_user`, with `factor` for their portion).
+    Returns the target person's day."""
     check_user(body.user)
+    target = body.to_user or body.user
+    check_user(target)
     where, args = "user = ? AND day = ?", [body.user, body.from_day]
     if body.meal:
         where += " AND meal = ?"
@@ -537,8 +543,115 @@ def copy_entries(body: CopyIn):
     with _lock:
         for r in rows:
             ex("INSERT INTO food_logs(user, day, meal, food_id, grams, logged_at) VALUES (?,?,?,?,?,?)",
-               (body.user, body.to_day, r["meal"], r["food_id"], r["grams"], now()))
-    return nutrition_day(body.user, body.to_day)
+               (target, body.to_day, r["meal"], r["food_id"], round(r["grams"] * body.factor, 1), now()))
+    return nutrition_day(target, body.to_day)
+
+
+# ---------- saved meals ----------
+# A meal you eat often (or cooked together): a named list of foods with grams. Shared ones show for everyone.
+
+class MealItem(BaseModel):
+    food_id: int
+    grams: float = Field(gt=0, le=10000)
+
+
+class MealIn(BaseModel):
+    user: str
+    name: str = Field(min_length=1, max_length=80)
+    shared: bool = Field(True, description="Everyone in the house sees it; false keeps it to you")
+    items: list[MealItem] = Field([], max_length=40)
+    from_day: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="Take the items from your log")
+    from_meal: Meal | None = Field(None, description="With `from_day`: that meal's entries become the items")
+
+
+class MealLog(BaseModel):
+    user: str
+    day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    meal: Meal
+    factor: float = Field(1.0, gt=0, le=5, description="Portion of the saved amounts")
+
+
+def meal_full(mid):
+    m = q1("SELECT * FROM meals WHERE id = ?", (mid,))
+    if not m:
+        raise HTTPException(404, "Meal not found")
+    m["shared"] = bool(m["shared"])
+    m["items"] = q("""SELECT i.food_id, i.grams, f.name, f.brand, f.unit, f.kcal, f.protein, f.carbs, f.fat
+                      FROM meal_items i JOIN foods f ON f.id = i.food_id WHERE i.meal_id = ? ORDER BY i.position""", (mid,))
+    m["totals"] = {k: round(sum((i[k] or 0) * i["grams"] / 100 for i in m["items"]), 1)
+                   for k in ("kcal", "protein", "carbs", "fat")}
+    return m
+
+
+def meal_items_from(body: MealIn):
+    if body.from_day and body.from_meal:
+        rows = q("SELECT food_id, grams FROM food_logs WHERE user = ? AND day = ? AND meal = ? ORDER BY id",
+                 (body.user, body.from_day, body.from_meal))
+        return [MealItem(**r) for r in rows]
+    return body.items
+
+
+def save_meal(mid, body: MealIn):
+    items = meal_items_from(body)
+    if not items:
+        raise HTTPException(422, "A meal needs at least one food")
+    ex("DELETE FROM meal_items WHERE meal_id = ?", (mid,))
+    for pos, i in enumerate(items):
+        if not q1("SELECT id FROM foods WHERE id = ?", (i.food_id,)):
+            raise HTTPException(422, f"Unknown food {i.food_id}")
+        ex("INSERT INTO meal_items(meal_id, position, food_id, grams) VALUES (?,?,?,?)", (mid, pos, i.food_id, i.grams))
+    ex("UPDATE meals SET name = ?, shared = ? WHERE id = ?", (body.name.strip(), int(body.shared), mid))
+    return meal_full(mid)
+
+
+@router.get("/api/meals", tags=["Nutrition"], summary="Saved meals: yours and the shared ones")
+def list_meals(user: str):
+    """Your meals and everyone's shared meals, the ones you log most first."""
+    check_user(user)
+    rows = q("""SELECT m.id, (SELECT COUNT(*) FROM food_logs l WHERE l.user = ? AND l.source = 'meal:' || m.id) AS uses
+                FROM meals m WHERE m.created_by = ? OR m.shared = 1 ORDER BY uses DESC, m.name COLLATE NOCASE""",
+             (user, user))
+    return [{**meal_full(r["id"]), "uses": r["uses"]} for r in rows]
+
+
+@router.post("/api/meals", tags=["Nutrition"], summary="Save a meal (from foods or from a logged meal)")
+def create_meal(body: MealIn):
+    check_user(body.user)
+    with _lock:
+        mid = ex("INSERT INTO meals(name, created_by, shared, created_at) VALUES (?,?,?,?)",
+                 (body.name.strip(), body.user, int(body.shared), now()))
+        try:
+            return save_meal(mid, body)
+        except HTTPException:
+            ex("DELETE FROM meals WHERE id = ?", (mid,))
+            raise
+
+
+@router.put("/api/meals/{mid}", tags=["Nutrition"], summary="Change a saved meal")
+def update_meal(mid: int, body: MealIn):
+    check_user(body.user)
+    meal_full(mid)
+    with _lock:
+        return save_meal(mid, body)
+
+
+@router.delete("/api/meals/{mid}", tags=["Nutrition"], summary="Delete a saved meal")
+def delete_meal(mid: int):
+    ex("DELETE FROM meals WHERE id = ?", (mid,))
+    return {"ok": True}
+
+
+@router.post("/api/meals/{mid}/log", tags=["Nutrition"], summary="Log a saved meal")
+def log_meal(mid: int, body: MealLog):
+    """Adds every food of the meal to the log (grams x `factor`). Entries keep `source` `meal:<id>`, which
+    orders the meal list by use. Returns the day."""
+    check_user(body.user)
+    m = meal_full(mid)
+    with _lock:
+        for i in m["items"]:
+            ex("INSERT INTO food_logs(user, day, meal, food_id, grams, logged_at, source) VALUES (?,?,?,?,?,?,?)",
+               (body.user, body.day, body.meal, i["food_id"], round(i["grams"] * body.factor, 1), now(), f"meal:{mid}"))
+    return nutrition_day(body.user, body.day)
 
 
 @router.get("/api/nutrition/goals", tags=["Nutrition"], response_model=Goals, summary="Daily goals")

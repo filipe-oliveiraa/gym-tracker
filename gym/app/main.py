@@ -12,7 +12,7 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import cardio, data, db, exercises, nutrition, progress, rest, routines, system, workouts
+from . import body, cardio, data, db, exercises, nutrition, progress, rest, routines, system, workouts
 from .core import API_VERSION, STATIC, VERSION
 
 TAGS = [
@@ -20,6 +20,7 @@ TAGS = [
     {"name": "Exercises", "description": "Shared exercise catalogue and per-person statistics."},
     {"name": "Routines", "description": "Per-person workout templates, with rep ranges for progression hints."},
     {"name": "Cardio", "description": "Cardio sessions per person and a weekly goal."},
+    {"name": "Body", "description": "Body weight, its trend, and maintenance calories worked out from intake and trend."},
     {"name": "Progress", "description": "Summaries and CSV export."},
     {"name": "Nutrition", "description": "Foods (Open Food Facts cache and hand-made), what each person ate, goals."},
     {"name": "Data", "description": "Bulk export and import for scripts and agents. Import is dry-run by default, "
@@ -117,5 +118,5 @@ def swagger_ui():
 
 
 # Routers, in the order the API documentation lists them
-for _r in (system, exercises, routines, workouts, progress, data, nutrition, cardio, rest):
+for _r in (system, exercises, routines, workouts, progress, data, nutrition, body, cardio, rest):
     app.include_router(_r.router)
