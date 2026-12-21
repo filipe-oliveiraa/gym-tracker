@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.0
+### Features
+- Goals stay as the nutritionist sets them; the weight page only reports maintenance (breaking)
+
 ## 0.23.0
 ### Features
 - Body weight with adaptive calorie target, sets per muscle per week, saved meals shared with Sofia, cardio plan in Routines
