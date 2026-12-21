@@ -289,3 +289,8 @@ details.mus summary::-webkit-details-marker { display: none; }
 .mus-n.ok { color: var(--green); }
 .mus-n.low { color: var(--dust); }
 .mus-n.high { color: var(--blue-text); }
+
+/* a section header that folds its list (Favourites in the add-food sheet) */
+.fold-head { display: flex; width: 100%; justify-content: space-between; align-items: center; background: transparent; color: var(--chalk);
+  font-size: 20px; font-weight: 800; padding: 0; margin-top: 18px; min-height: var(--tap); border-bottom: 1px solid var(--seam); }
+.fold-head[aria-expanded="true"] .fold-arrow { transform: rotate(90deg); }

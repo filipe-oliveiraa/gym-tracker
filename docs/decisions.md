@@ -74,3 +74,6 @@ Cardio is part of the training plan, so its plan (sessions a week, minutes, type
 
 ## Sets per muscle count the main muscle only
 Exercises have one muscle. Counting secondary muscles (triceps in bench press) would need a muscle map per exercise; the simple count already shows the big gaps. Warm-ups and drop sets are left out.
+
+## The add-food sheet shows little by default
+With usual foods, meals, favourites and recents all open, the sheet listed 10 or more rows and repeated foods (Banana as usual and favourite). Usual (most predictive) comes first, capped at 5; favourites fold into one line; recents show 5. Each section skips foods already visible above it. Search still shows everything.

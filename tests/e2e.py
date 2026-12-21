@@ -360,7 +360,12 @@ def main():
             expect(page.locator(".sheet [data-fav]")).to_contain_text("★ Protein")
             page.locator(".sheet").get_by_role("button", name="Back").click()
             page.locator("#fq").fill("")
-            expect(page.locator(".sheet")).to_contain_text("Favourites")
+            fav_head = page.locator(".sheet .fold-head", has_text="Favourites")
+            expect(fav_head).to_have_attribute("aria-expanded", "false")          # folded by default, one line
+            expect(page.locator(".sheet .pick", has_text="Marmita frango e arroz")).to_have_count(1)   # shown in Recent
+            fav_head.click()
+            expect(fav_head).to_have_attribute("aria-expanded", "true")
+            expect(page.locator(".sheet .pick", has_text="Marmita frango e arroz")).to_have_count(1)   # now under Favourites only
             shot("food-favourites")
             page.locator(".sheet").get_by_role("button", name="Add 400 g of Marmita frango e arroz").click()
             expect(page.locator('#view [data-macro="kcal"]')).to_contain_text("1321")
