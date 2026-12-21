@@ -98,8 +98,8 @@ A "Food" tab per person, like MyFitnessPal but on the Pi.
 
 ## Body weight and calories
 - **Log weight** on Home (one tap, starts from your last weight, ±0.1 kg steps, accepts "78,4"). Home shows the trend and the change in a week, with ✓ once you weighed in today.
-- **Weight page** (Home card, or Me > Weight): weigh-ins as dots and the smoothed trend as a line over 90 days, the goal (lose 0.5 or 0.25 kg a week, keep, gain 0.25 or 0.5), and the list of weigh-ins (remove one if it was wrong).
-- **Maintenance calories, worked out from you**: after about 2 weeks of data in the last 4 weeks (8 weigh-ins, 14 days apart, 10 full days of food), the app compares what you ate with how your weight moved and estimates the calories that keep your weight. With your goal it suggests a daily target ("For +0.25 kg a week: 3150 kcal a day") and "Use 3150 kcal as my goal" updates the calorie goal; protein and fat stay, carbs take the difference. Until there is enough data it says what is missing. Also shown in Food > Week.
+- **Weight page** (Home card, or Me > Weight): weigh-ins as dots and the smoothed trend as a line over 90 days, and the list of weigh-ins (remove one if it was wrong).
+- **Maintenance calories, worked out from you**: after about 2 weeks of data in the last 4 weeks (8 weigh-ins, 14 days apart, 10 full days of food), the app compares what you ate with how your weight moved and estimates the calories that keep your weight. It also says what your current goal means against it ("2250 kcal is −630 on maintenance: about −0.57 kg a week on days you hit it"). Information only, to show your nutritionist: the app never suggests or changes the goals, which are theirs. Until there is enough data it says what is missing. Also shown in Food > Week.
 
 ## Saved and shared meals
 - **Save as meal** under any meal of the day that has food: name it ("Arroz de frango") and choose "Shared with Sofia" (default) or "Only me".

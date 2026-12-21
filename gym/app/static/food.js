@@ -579,10 +579,6 @@ async function viewFoodWeek(endArg) {
       <div class="list">${days.slice().reverse().filter((d) => by[d]).map((d) => `<a class="item spread" style="gap:12px" href="#/food/${d}">
         <span>${dayLabel(d)}</span><span class="small"><b>${r0(by[d].kcal)}</b> kcal, <span class="mp">P</span> ${r0(by[d].protein)} <span class="mc">C</span> ${r0(by[d].carbs)} <span class="mf">F</span> ${r0(by[d].fat)}</span></a>`).join("")}</div>`
       : `<p class="muted" style="margin-top:18px">Nothing logged these 7 days.</p>`}`;
-  view.onclick = async (ev) => {
-    const b = ev.target.closest("button");
-    if (b?.hasAttribute("data-apply")) { await api(`body/energy/apply?user=${U()}`, { method: "POST" }).then(() => toast("Calorie goal updated")).catch(fail); route(); }
-  };
 }
 
 // ---------- body weight ----------
@@ -636,34 +632,32 @@ function weightChart(entries) {
 }
 
 // What the numbers say about calories: maintenance from intake and weight change, and the suggested goal
+// What the numbers say, for you and your nutritionist. The goals are theirs: the app never proposes or changes them.
 function energyBlock(e) {
   if (!e) return "";
   if (e.status !== "ready") {
     const bits = [["weigh_ins", "weigh-ins"], ["span_days", "days between first and last"], ["food_days", "full days of food logged"]]
       .map(([k, l]) => `${Math.min(e.have[k], e.need[k])} of ${e.need[k]} ${l}`);
-    return `<p class="muted small">Your maintenance calories need about 2 weeks of data (last ${e.window_days} days): ${bits.join(", ")}. Weigh in most mornings and log full days.</p>`;
+    return `<p class="muted small">The maintenance estimate needs about 2 weeks of data (last ${e.window_days} days): ${bits.join(", ")}. Weigh in most mornings and log full days.</p>`;
   }
-  const diff = e.difference;
+  const g = e.current_goal;
+  const atGoal = g ? ((g - e.maintenance) * 7) / 7700 : null;
   return `<div class="figures">
       <div class="figure"><b>${num(e.maintenance)}</b><span class="small muted">kcal a day keeps your weight (estimated)</span></div>
-      <div class="figure"><b>${signed(e.rate_kg_week, 2)}</b><span class="small muted">kg a week lately, eating ${num(e.intake_avg)} kcal</span></div></div>
-    <p class="small" style="margin-top:10px">For ${e.goal_rate === 0 ? "keeping your weight" : `${signed(e.goal_rate, 2)} kg a week`}: <b>${num(e.target)} kcal a day</b>${diff == null ? "" : Math.abs(diff) < 50 ? ", your goal already fits." : ` (${signed(diff, 0)} on your goal).`}</p>
-    ${diff == null || Math.abs(diff) >= 50 ? `<button class="btn btn-block btn-primary" data-apply style="margin-top:8px">Use ${num(e.target)} kcal as my goal</button>
-      <p class="small muted" style="margin-top:6px">Protein and fat goals stay; carbs take the difference.</p>` : ""}`;
+      <div class="figure"><b>${signed(e.rate_kg_week, 2)}</b><span class="small muted">kg a week lately, eating ${num(e.intake_avg)} kcal on average</span></div></div>
+    ${g ? `<p class="small" style="margin-top:10px">Your goal of <b>${num(g)} kcal</b> is ${signed(g - e.maintenance, 0)} kcal on maintenance: about <b>${signed(atGoal, 2)} kg a week</b> on days you hit it.</p>` : ""}
+    <p class="small muted" style="margin-top:6px">From your last ${e.window_days} days of food and weigh-ins. Useful to show your nutritionist; your goals stay as they set them.</p>`;
 }
 
 async function viewWeight() {
   const [w, e] = await Promise.all([api(`body/weight?user=${U()}&days=90`), api(`body/energy?user=${U()}`)]);
-  const RATES = [-0.5, -0.25, 0, 0.25, 0.5];
   view.innerHTML = `
     <div class="spread"><h1 style="margin:0">Weight</h1><button class="btn btn-sm btn-primary" data-log>${w.logged_today ? "Edit today" : "Log weight"}</button></div>
     ${w.latest ? `<div class="figures" style="margin-top:14px">
         <div class="figure"><b>${kgText(w.latest.trend)}</b><span class="small muted">trend (today's weigh-in ${kgText(w.latest.kg)})</span></div>
         <div class="figure"><b>${w.change_7d == null ? "–" : signed(w.change_7d, 1)}</b><span class="small muted">kg in a week</span></div></div>
       <div style="margin-top:12px">${weightChart(w.entries)}</div>` : `<p class="muted" style="margin-top:14px">No weigh-ins yet. One a day, in the morning, is enough.</p>`}
-    <h2>Goal</h2>
-    <div class="chips-row" role="radiogroup" aria-label="Weight change per week">${RATES.map((r) => `<button class="btn btn-sm ${r === w.goal_rate ? "btn-primary" : ""}" role="radio" aria-checked="${r === w.goal_rate}" data-rate="${r}">${r === 0 ? "Keep" : `${signed(r, 2)} kg/wk`}</button>`).join("")}</div>
-    <h2>Calories</h2>
+    <h2>Maintenance</h2>
     ${energyBlock(e)}
     ${w.entries.length ? `<h2>Weigh-ins</h2><div class="list">${w.entries.slice().reverse().slice(0, 30).map((x) => `<div class="item spread">
         <span>${dayLabel(x.day)}</span><span><b>${kgText(x.kg)}</b> <span class="small muted">trend ${kgText(x.trend)}</span>
@@ -672,8 +666,6 @@ async function viewWeight() {
     const b = ev.target.closest("button");
     if (!b) return;
     if (b.hasAttribute("data-log")) { if (await weightSheet(w.latest?.kg)) route(); return; }
-    if (b.dataset.rate) { await api("body/goal-rate", { method: "PUT", body: { user: S.user, kg_per_week: Number(b.dataset.rate) } }).catch(fail); return route(); }
-    if (b.hasAttribute("data-apply")) { await api(`body/energy/apply?user=${U()}`, { method: "POST" }).then(() => toast("Calorie goal updated")).catch(fail); return route(); }
     if (b.dataset.del) { await api(`body/weight?user=${U()}&day=${b.dataset.del}`, { method: "DELETE" }).catch(fail); return route(); }
   };
 }

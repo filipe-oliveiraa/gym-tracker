@@ -906,14 +906,12 @@ def test_body_weight_trend_and_maintenance(client):
     w = client.get("/api/body/weight", params={"user": "Filipe"}).json()
     assert len(w["entries"]) == 28 and w["latest"]["kg"] == 80.0 and w["change_7d"] < 0
     client.put("/api/nutrition/goals?user=Filipe", json={"kcal": 2500, "protein": 170, "carbs": 300, "fat": 60})
-    e = client.put("/api/body/goal-rate", json={"user": "Filipe", "kg_per_week": 0.25}).json()
-    assert e["status"] == "ready" and e["goal_rate"] == 0.25
+    e = client.get("/api/body/energy", params={"user": "Filipe"}).json()
+    assert e["status"] == "ready" and e["current_goal"] == 2500
     assert abs(e["rate_kg_week"] + 0.35) < 0.08
     assert 2500 <= e["maintenance"] <= 2700                     # 2200 eaten + about 385 burned from the body
-    assert abs(e["target"] - (e["maintenance"] + 275)) <= 10   # +0.25 kg a week = +275 kcal a day
-    g = client.post("/api/body/energy/apply", params={"user": "Filipe"}).json()
-    assert g["kcal"] == e["target"] and g["protein"] == 170 and g["fat"] == 60
-    assert g["carbs"] == round(300 + (e["target"] - 2500) / 4)
+    assert "target" not in e                                    # goals come from the nutritionist, never suggested
+    assert client.get("/api/nutrition/goals", params={"user": "Filipe"}).json()["kcal"] == 2500
     assert client.get("/api/body/weight", params={"user": "Sofia"}).json()["latest"] is None
     client.delete("/api/body/weight", params={"user": "Filipe", "day": day(0)})
     assert not client.get("/api/body/weight", params={"user": "Filipe"}).json()["logged_today"]

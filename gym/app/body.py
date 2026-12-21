@@ -1,11 +1,12 @@
 """Body weight: daily weigh-ins, a smoothed trend, and the maintenance calories worked out from what you ate and
-how the trend moved (an adaptive calorie target, in the spirit of MacroFactor and The Hacker's Diet)."""
+how the weight moved (in the spirit of MacroFactor and The Hacker's Diet). Information only: calorie and macro goals
+are set by the person's nutritionist and are never proposed or changed here."""
 from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .core import _lock, check_user, ex, local_today, now, put_setting, q, q1, setting
+from .core import check_user, ex, local_today, now, q, q1
 
 router = APIRouter()
 
@@ -20,11 +21,6 @@ class WeightIn(BaseModel):
     user: str
     day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$", description="Local date of the weigh-in")
     kg: float = Field(gt=20, lt=400)
-
-
-class GoalRate(BaseModel):
-    user: str
-    kg_per_week: float = Field(ge=-1.0, le=1.0, description="Wanted change: negative to lose, positive to gain")
 
 
 def trend(entries):
@@ -64,7 +60,7 @@ def weights(user, since=None):
 @router.get("/api/body/weight", tags=["Body"], summary="Weigh-ins with the trend")
 def get_weight(user: str, days: int = Query(90, ge=7, le=1000)):
     """Weigh-ins of the last `days` days, oldest first, each with the smoothed `trend`. `change_7d` is how much
-    the trend moved in a week; `goal_rate` the wanted change per week."""
+    the trend moved in a week."""
     check_user(user)
     today = local_today()
     rows = weights(user)
@@ -73,8 +69,7 @@ def get_weight(user: str, days: int = Query(90, ge=7, le=1000)):
     latest = rows[-1] if rows else None
     return {"entries": shown, "latest": latest,
             "change_7d": round(latest["trend"] - week_ago[-1]["trend"], 2) if latest and week_ago else None,
-            "logged_today": bool(latest and latest["day"] == today.isoformat()),
-            "goal_rate": float(setting(user, "weight_goal_rate", "0"))}
+            "logged_today": bool(latest and latest["day"] == today.isoformat())}
 
 
 @router.put("/api/body/weight", tags=["Body"], summary="Log (or correct) a weigh-in")
@@ -94,19 +89,12 @@ def delete_weight(user: str, day: str):
     return {"ok": True}
 
 
-@router.put("/api/body/goal-rate", tags=["Body"], summary="Wanted weight change per week")
-def put_goal_rate(body: GoalRate):
-    check_user(body.user)
-    put_setting(body.user, "weight_goal_rate", round(body.kg_per_week, 2))
-    return energy(body.user)
-
-
-@router.get("/api/body/energy", tags=["Body"], summary="Maintenance calories and the suggested target")
+@router.get("/api/body/energy", tags=["Body"], summary="Maintenance calories estimated from intake and weight")
 def energy(user: str):
     """Maintenance = average daily intake - (weight change per day x 7700 kcal), over the last 4 weeks; the change is
     a straight-line fit through the weigh-ins.
     Needs enough data (`need`); until then `status` is `collecting` and `have` says how far along it is.
-    `target` = maintenance + goal rate x 7700 / 7, rounded to 10 kcal; `difference` is against the current goal."""
+    `current_goal` is the calorie goal as set (by the nutritionist), for comparison only."""
     check_user(user)
     today = local_today()
     since = (today - timedelta(days=WINDOW_DAYS - 1)).isoformat()
@@ -116,34 +104,12 @@ def energy(user: str):
     full = [d["kcal"] for d in food if d["kcal"] >= FULL_DAY_KCAL]
     span = (date.fromisoformat(pts[-1]["day"]) - date.fromisoformat(pts[0]["day"])).days if pts else 0
     have = {"weigh_ins": len(pts), "span_days": span, "food_days": len(full)}
-    goal_rate = float(setting(user, "weight_goal_rate", "0"))
     goals = q1("SELECT kcal, protein, carbs, fat FROM nutrition_goals WHERE user = ?", (user,)) or {}
-    out = {"need": NEED, "have": have, "goal_rate": goal_rate, "current_goal": goals.get("kcal"), "window_days": WINDOW_DAYS}
+    out = {"need": NEED, "have": have, "current_goal": goals.get("kcal"), "window_days": WINDOW_DAYS}
     if any(have[k] < v for k, v in NEED.items()):
         return {**out, "status": "collecting"}
     intake = sum(full) / len(full)
     rate = slope_per_day(pts)
     maintenance = intake - rate * KCAL_PER_KG
-    target = round((maintenance + goal_rate * KCAL_PER_KG / 7) / 10) * 10
     return {**out, "status": "ready", "intake_avg": round(intake), "rate_kg_week": round(rate * 7, 2),
-            "maintenance": round(maintenance / 10) * 10, "target": target,
-            "difference": round(target - goals["kcal"]) if goals.get("kcal") else None}
-
-
-@router.post("/api/body/energy/apply", tags=["Body"], summary="Use the suggested calorie target")
-def apply_energy(user: str):
-    """Sets the calorie goal to the suggested target. Protein and fat goals stay; carbs take the difference
-    (4 kcal per gram), so the macros still add up."""
-    check_user(user)
-    e = energy(user)
-    if e["status"] != "ready":
-        raise HTTPException(409, "Not enough data yet for a suggestion")
-    g = q1("SELECT kcal, protein, carbs, fat FROM nutrition_goals WHERE user = ?", (user,)) or {}
-    carbs = g.get("carbs")
-    if carbs is not None and g.get("kcal"):
-        carbs = max(0, round(carbs + (e["target"] - g["kcal"]) / 4))
-    with _lock:
-        ex("""INSERT INTO nutrition_goals(user, kcal, protein, carbs, fat) VALUES (?,?,?,?,?)
-              ON CONFLICT(user) DO UPDATE SET kcal = excluded.kcal, carbs = excluded.carbs""",
-           (user, e["target"], g.get("protein"), carbs, g.get("fat")))
-    return q1("SELECT kcal, protein, carbs, fat FROM nutrition_goals WHERE user = ?", (user,))
+            "maintenance": round(maintenance / 10) * 10}

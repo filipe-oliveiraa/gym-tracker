@@ -1372,27 +1372,6 @@
         "title": "FoodPatch",
         "type": "object"
       },
-      "GoalRate": {
-        "properties": {
-          "kg_per_week": {
-            "description": "Wanted change: negative to lose, positive to gain",
-            "maximum": 1.0,
-            "minimum": -1.0,
-            "title": "Kg Per Week",
-            "type": "number"
-          },
-          "user": {
-            "title": "User",
-            "type": "string"
-          }
-        },
-        "required": [
-          "user",
-          "kg_per_week"
-        ],
-        "title": "GoalRate",
-        "type": "object"
-      },
       "Goals": {
         "properties": {
           "carbs": {
@@ -2403,13 +2382,13 @@
   "info": {
     "description": "Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
     "title": "Gym Tracker API",
-    "version": "1.15.0"
+    "version": "2.0.0"
   },
   "openapi": "3.1.0",
   "paths": {
     "/api/body/energy": {
       "get": {
-        "description": "Maintenance = average daily intake - (weight change per day x 7700 kcal), over the last 4 weeks; the change is\na straight-line fit through the weigh-ins.\nNeeds enough data (`need`); until then `status` is `collecting` and `have` says how far along it is.\n`target` = maintenance + goal rate x 7700 / 7, rounded to 10 kcal; `difference` is against the current goal.",
+        "description": "Maintenance = average daily intake - (weight change per day x 7700 kcal), over the last 4 weeks; the change is\na straight-line fit through the weigh-ins.\nNeeds enough data (`need`); until then `status` is `collecting` and `have` says how far along it is.\n`current_goal` is the calorie goal as set (by the nutritionist), for comparison only.",
         "operationId": "energy_api_body_energy_get",
         "parameters": [
           {
@@ -2442,87 +2421,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Maintenance calories and the suggested target",
-        "tags": [
-          "Body"
-        ]
-      }
-    },
-    "/api/body/energy/apply": {
-      "post": {
-        "description": "Sets the calorie goal to the suggested target. Protein and fat goals stay; carbs take the difference\n(4 kcal per gram), so the macros still add up.",
-        "operationId": "apply_energy_api_body_energy_apply_post",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "user",
-            "required": true,
-            "schema": {
-              "title": "User",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Use the suggested calorie target",
-        "tags": [
-          "Body"
-        ]
-      }
-    },
-    "/api/body/goal-rate": {
-      "put": {
-        "operationId": "put_goal_rate_api_body_goal_rate_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GoalRate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Wanted weight change per week",
+        "summary": "Maintenance calories estimated from intake and weight",
         "tags": [
           "Body"
         ]
@@ -2577,7 +2476,7 @@
         ]
       },
       "get": {
-        "description": "Weigh-ins of the last `days` days, oldest first, each with the smoothed `trend`. `change_7d` is how much\nthe trend moved in a week; `goal_rate` the wanted change per week.",
+        "description": "Weigh-ins of the last `days` days, oldest first, each with the smoothed `trend`. `change_7d` is how much\nthe trend moved in a week.",
         "operationId": "get_weight_api_body_weight_get",
         "parameters": [
           {

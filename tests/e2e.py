@@ -380,7 +380,7 @@ def main():
             page.get_by_role("tab", name="Week").click()
             expect(page.locator("#view")).to_contain_text("Daily average")
             expect(page.locator("#view")).to_contain_text("1 logged day")
-            expect(page.locator("#view")).to_contain_text("maintenance calories need about 2 weeks")
+            expect(page.locator("#view")).to_contain_text("maintenance estimate needs about 2 weeks")
             shot("food-week")
             # A dinner eaten together: save it as a meal (shared) and copy it to Sofia at 75%
             page.get_by_role("tab", name="Day").click()
@@ -405,8 +405,7 @@ def main():
             expect(page.locator("#view")).to_contain_text("78.4 kg")
             page.locator("#view").get_by_role("link", name=re.compile("Weight")).click()
             expect(page.locator("#view")).to_contain_text("trend")
-            page.get_by_role("radio", name="+0.25 kg/wk").click()
-            expect(page.get_by_role("radio", name="+0.25 kg/wk")).to_have_attribute("aria-checked", "true")
+            expect(page.locator("#view")).not_to_contain_text("as my goal")      # goals are the nutritionist's
             shot("weight")
             # Sets per muscle this week
             page.goto(base + "#/progress/muscles")

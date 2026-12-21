@@ -32,7 +32,7 @@ GitHub: filipe-oliveiraa/gym-tracker ── CI ──▶ ghcr.io/filipe-oliveira
 | `gym/app/data.py` | Router: `export.json`, bulk import and undo (dry run, snapshot, batches) |
 | `gym/app/nutrition.py` | Router: foods, Open Food Facts (budget and cache), search ranking, favourites, recipes, daily log, goals, suggestions, history |
 | `gym/app/cardio.py` | Router: cardio sessions, the cardio plan (sessions a week, minutes, type, zone) |
-| `gym/app/body.py` | Router: weigh-ins, trend (EMA, alpha 0.1), maintenance estimate from intake and a straight-line fit of the weigh-ins, suggested target and Apply |
+| `gym/app/body.py` | Router: weigh-ins, trend (EMA, alpha 0.1), maintenance estimate from intake and a straight-line fit of the weigh-ins (information only; goals are set by hand) |
 | `gym/app/rest.py` | Router: rest-over push through the HA companion app |
 | `gym/app/system.py` | Router: `/api/config`, `/healthz`, HTTPS address discovery |
 | `gym/app/db.py` | Schema, seed exercises, versioned migrations (`PRAGMA user_version`) |
