@@ -175,25 +175,25 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
           aria-label="Add ${num(f.usual_grams || f.last_grams || f.serving_g || 100)} ${f.unit} of ${esc(f.name)}">+ ${num(f.usual_grams || f.last_grams || f.serving_g || 100)} ${f.unit}</button></div>`;
     const pool = () => [...results, ...usual, ...favs.foods];
     // Nothing typed: what you usually eat at this meal, favourites by category, then recent foods
-    // Nothing typed, in order: usual for this meal (5), saved meals, favourites (folded unless you opened them),
-    // recent (5, more on request). A food never shows twice: each section skips what is already visible above it.
+    // Nothing typed, in order: usual for this meal (5), saved meals, recent (5, more on request), favourites
+    // (folded unless you opened them). A food never shows twice: each section skips what is already visible above it.
     let favsOpen = (() => { try { return localStorage.getItem("gym.favs.open") === "1"; } catch { return false; } })();
     let recentAll = false;
     const home = () => {
       const top = usual.slice(0, 5);
       const seen = new Set(top.map((f) => f.id));
-      const favList = favs.foods.filter((f) => !seen.has(f.id) && (!cat || f.category === cat));
-      if (favsOpen) favs.foods.forEach((f) => seen.add(f.id));
       const recentFull = results.filter((f) => !seen.has(f.id));
       const recent = recentAll ? recentFull : recentFull.slice(0, 5);
+      recent.forEach((f) => seen.add(f.id));
+      const favList = favs.foods.filter((f) => !seen.has(f.id) && (!cat || f.category === cat));
       return `${top.length ? `<h2 style="margin-top:14px">Usual for ${mealName.toLowerCase()}</h2>
           ${top.map((f) => row(f, `${num(f.usual_grams)} ${f.unit}, ${r0(f.kcal * f.usual_grams / 100)} kcal, ${f.times_at_meal}× at ${mealName.toLowerCase()}`)).join("")}` : ""}
         ${meals.length ? `<h2 style="margin-top:14px">Meals</h2>${meals.slice(0, 4).map(mealRow).join("")}` : ""}
-        ${favs.foods.length ? `<button class="fold-head" data-favs aria-expanded="${favsOpen}"><span>Favourites <span class="muted">(${favs.foods.length})</span></span><span class="muted fold-arrow">›</span></button>
-          ${favsOpen ? `${favs.categories.length ? `<div class="chips-row">${["", ...favs.categories].map((c) => `<button class="btn btn-sm ${c === cat ? "btn-primary" : ""}" data-cat="${esc(c)}">${c ? esc(c) : "All"}</button>`).join("")}</div>` : ""}
-            ${favList.map((f) => row(f)).join("") || `<p class="small muted">Already in Usual above.</p>`}` : ""}` : ""}
         ${recent.length ? `<h2 style="margin-top:14px">Recent</h2>${recent.map((f) => row(f)).join("")}
           ${!recentAll && recentFull.length > 5 ? `<button class="btn-link" data-recentall>Show ${recentFull.length - 5} more</button>` : ""}` : ""}
+        ${favs.foods.length ? `<button class="fold-head" style="margin-top:14px" data-favs aria-expanded="${favsOpen}"><span>Favourites <span class="muted">(${favs.foods.length})</span></span><span class="muted fold-arrow">›</span></button>
+          ${favsOpen ? `${favs.categories.length ? `<div class="chips-row">${["", ...favs.categories].map((c) => `<button class="btn btn-sm ${c === cat ? "btn-primary" : ""}" data-cat="${esc(c)}">${c ? esc(c) : "All"}</button>`).join("")}</div>` : ""}
+            ${favList.map((f) => row(f)).join("") || `<p class="small muted">All already shown above.</p>`}` : ""}` : ""}
         ${!usual.length && !favs.foods.length && !recent.length && !meals.length ? `<p class="muted" style="margin-top:12px">Foods you log show up here: the usual ones for each meal first. Tap ☆ on a food to keep it in favourites.</p>` : ""}`;
     };
     const list = () => results.map((f) => `<button class="pick" data-food="${f.id}">

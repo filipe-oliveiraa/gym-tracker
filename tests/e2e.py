@@ -365,7 +365,10 @@ def main():
             expect(page.locator(".sheet .pick", has_text="Marmita frango e arroz")).to_have_count(1)   # shown in Recent
             fav_head.click()
             expect(fav_head).to_have_attribute("aria-expanded", "true")
-            expect(page.locator(".sheet .pick", has_text="Marmita frango e arroz")).to_have_count(1)   # now under Favourites only
+            expect(page.locator(".sheet .pick", has_text="Marmita frango e arroz")).to_have_count(1)   # once: Recent only
+            order = page.locator(".sheet h2, .sheet .fold-head").all_inner_texts()
+            heads = [t for t in order if t.startswith(("Recent", "Favourites"))]
+            assert heads[0].startswith("Recent"), order   # Recent above Favourites
             shot("food-favourites")
             page.locator(".sheet").get_by_role("button", name="Add 400 g of Marmita frango e arroz").click()
             expect(page.locator('#view [data-macro="kcal"]')).to_contain_text("1321")
