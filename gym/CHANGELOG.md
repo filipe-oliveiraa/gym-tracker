@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.0
+### Features
+- Body weight with adaptive calorie target, sets per muscle per week, saved meals shared with Sofia, cardio plan in Routines
+
 ## 0.22.1
 ### Fixes
 - A workout added to yesterday after midnight is saved with 75 minutes, not 7 hours
