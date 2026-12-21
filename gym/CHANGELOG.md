@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.0
+### Features
+- Favourites move below recent in the add-food list
+
 ## 0.25.0
 ### Features
 - Shorter add-food list: usual first, favourites folded, five recents, no food twice
