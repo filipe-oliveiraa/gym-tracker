@@ -1,5 +1,7 @@
 """Exercise catalogue (shared) and per-person statistics."""
 
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -16,6 +18,7 @@ class ExerciseIn(BaseModel):
     weight_mode: WeightMode = Field("total", description="'total' (bar + plates, machine) or 'each' (per dumbbell/side)")
     unilateral: bool = Field(False, description="One side at a time: sets record left and right reps")
     variants: list[str] = Field([], max_length=6, description="Stations or machines, e.g. ['Big cables', 'Small cables']")
+    unit: Literal["reps", "seconds"] = Field("reps", description="'seconds' for holds (plank): sets keep seconds in `reps`")
     user: str | None = None
 
 
@@ -26,6 +29,7 @@ class ExercisePatch(BaseModel):
     weight_mode: WeightMode | None = None
     unilateral: bool | None = None
     variants: list[str] | None = Field(None, max_length=6, description="Stations or machines; [] removes them")
+    unit: Literal["reps", "seconds"] | None = None
 
 
 @router.get("/api/exercises", tags=["Exercises"])
@@ -42,10 +46,10 @@ def create_exercise(body: ExerciseIn):
     found = q1("SELECT * FROM exercises WHERE name = ? COLLATE NOCASE", (name,))
     if found:
         return exo(found)
-    eid = ex("""INSERT INTO exercises(name, muscle, equipment, weight_mode, unilateral, variants, created_by)
-                VALUES (?,?,?,?,?,?,?)""",
+    eid = ex("""INSERT INTO exercises(name, muscle, equipment, weight_mode, unilateral, variants, created_by, unit)
+                VALUES (?,?,?,?,?,?,?,?)""",
              (name, body.muscle, body.equipment, body.weight_mode, int(body.unilateral), clean_variants(body.variants),
-              body.user))
+              body.user, body.unit))
     return exo(q1("SELECT * FROM exercises WHERE id = ?", (eid,)))
 
 

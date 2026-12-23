@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "2.3.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "2.4.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 VERSION = os.environ.get("GYM_VERSION", "dev")
 _conn = None
 _lock = threading.RLock()

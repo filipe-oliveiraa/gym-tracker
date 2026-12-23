@@ -9,7 +9,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | Format | JSON in and out, except `/api/export.csv` |
 | Times | ISO 8601. Stored and returned in UTC. Input without a timezone is read as the Pi's local time (Europe/Lisbon) |
 | Units | kg, as the exercise's `weight_mode` says (`total`, or `each` = per dumbbell/side). `weight: 0` means bodyweight. Unilateral exercises (`unilateral: 1`) use `reps` for the left side and `reps_r` for the right |
-| Versioning | `info.version` in the schema (now 2.3.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
+| Versioning | `info.version` in the schema (now 2.4.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
 | Rate limits, pagination | None, except `limit`/`offset` on `GET /api/workouts` |
 
 ## Errors
@@ -52,7 +52,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 |---|---|
 | `GET /api/exercises?user=` | Catalogue (shared), with `last_used` for that person |
 | `POST /api/exercises` `{"name", "muscle"?, "equipment"?, "weight_mode"?, "unilateral"?}` | Creates one, or returns the existing one with the same name (case-insensitive) |
-| `PATCH /api/exercises/{id}` `{"name"?, "muscle"?, "equipment"?, "weight_mode"?, "unilateral"?}` | Edits it. 409 if the new name is taken. Affects volume of past sets too |
+| `PATCH /api/exercises/{id}` `{"name"?, "muscle"?, "equipment"?, "weight_mode"?, "unilateral"?, "unit"?}` | Edits it. 409 if the new name is taken. Affects volume of past sets too |
 | `GET /api/exercises/{id}/stats?user=` | Sessions (top weight, best e1RM, volume, best and total reps, `reps_left`/`reps_right` for unilateral) and records |
 
 ### Routines
@@ -61,7 +61,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | `GET /api/routines?user=` | That person's routines with items |
 | `POST /api/routines` `{"user", "name", "plan"?, "items": [{"exercise_id", "sets", "reps", "rest_s", "rir_plan"}]}` | Creates. `rir_plan`: target RIR per set, "2,2,0,0,0" (the last value repeats; one value for all) |
 | `PUT /api/routines/{id}` | Replaces name, plan and items |
-| `GET /api/week?user=` | This week's checklist (Monday to Sunday, local time) of the active plan: `plan`, `plans`, `routines` (`done_day` when a finished workout of it started this week, any order), `next_id` (first not done; null when all are), `done`, `total`. Without plans every routine counts |
+| `GET /api/week?user=` | This week's checklist (Monday to Sunday, local time) of the active plan: `plan`, `plans`, `routines` (`done_day` when a finished workout of it started this week, any order), `next_id` (first not done; null when all are), `done`, `total`, `streak` (weeks in a row with the whole plan done; this week counts once complete). Without plans every routine counts |
 | `PUT /api/week/plan` `{"user", "plan"}` | Choose the plan being followed (one of `plans`); until chosen, it is the plan of the last finished workout |
 | `DELETE /api/routines/{id}` | Deletes (past workouts stay) |
 
@@ -138,3 +138,5 @@ gym("POST", "/api/import", {**payload, "dry_run": False})  # only after he agree
 data = gym("GET", "/api/export.json?user=Filipe&since=2026-01-01")
 ```
 Always dry-run first, show Filipe the summary, then write. Put the batch name in the ops PR.
+
+Exercises have `unit`: `reps` (default) or `seconds` for holds (plank); a set of a `seconds` exercise keeps its seconds in `reps`.

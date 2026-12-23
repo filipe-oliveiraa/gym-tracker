@@ -125,7 +125,7 @@ def workout_full(wid):
         raise HTTPException(404)
     w["exercises"] = []
     for we in q("""SELECT we.exercise_id, we.rest_s, we.note, we.superset, we.variant, we.rep_min, we.rep_max, e.variants,
-                          e.name, e.muscle, e.equipment, e.weight_mode, e.unilateral
+                          e.name, e.muscle, e.equipment, e.weight_mode, e.unilateral, e.unit
                    FROM workout_exercises we
                    JOIN exercises e ON e.id = we.exercise_id WHERE workout_id = ? ORDER BY we.position""", (wid,)):
         we["sets"] = q("""SELECT id, position, weight, reps, reps_r, done, kind, target_rir, rir FROM sets
@@ -216,6 +216,8 @@ def set_label(n, cur=None):
         f"set {sum(1 for x in e['sets'][:n['i'] + 1] if x['kind'] == 'normal')}"
     w = f"{s['weight']:g} kg{' each' if e.get('weight_mode') == 'each' else ''}"
     reps = f"{s['reps']}/{s['reps_r']}" if e.get("unilateral") and s.get("reps_r") is not None else f"{s['reps']}"
+    if e.get("unit") == "seconds":
+        reps = f"{s['reps']} s"
     rir = f", RIR {s['target_rir']}" if s.get("target_rir") is not None else ""
     name = "" if cur is not None and e["exercise_id"] == cur["exercise_id"] else f"{e['name']}, "
     return f"{name}{what}, {w} × {reps}{rir}"
@@ -226,6 +228,10 @@ def set_push_text(n):
     ("Lateral Raise, set 2 of 3", "6 kg for 12 reps, RIR 2")."""
     e, s = n["e"], n["s"]
     w = f"{s['weight']:g} kg"
+    if e.get("unit") == "seconds":
+        hold = f"{s['reps']} s" + (f" with {w}" if s["weight"] > 0 else "")
+        k = sum(1 for x in e["sets"][:n["i"] + 1] if x["kind"] == "normal")
+        return f"{e['name']}, set {k} of {sum(1 for x in e['sets'] if x['kind'] == 'normal')}", hold
     if s["kind"] == "drop":
         return f"{e['name']}, drop set", f"{w} to failure"
     if s["kind"] == "warmup":

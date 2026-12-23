@@ -1158,3 +1158,41 @@ def test_week_checklist_and_plans(client):
     body = {"user": "Sofia", "name": "Lisboa 2", "plan": "Alentejo", "items": it(squat)}
     r = client.put(f"/api/routines/{lis[1]['id']}", json=body).json()
     assert r["plan"] == "Alentejo"
+
+
+def test_timed_exercise(client):
+    e = client.post("/api/exercises", json={"name": "Plank hold", "muscle": "Core", "equipment": "Bodyweight",
+                                            "unit": "seconds"}).json()
+    assert e["unit"] == "seconds"
+    assert client.patch(f"/api/exercises/{e['id']}", json={"unit": "reps"}).json()["unit"] == "reps"
+    client.patch(f"/api/exercises/{e['id']}", json={"unit": "seconds"})
+    w = client.post("/api/workouts", json={"user": "Sofia"}).json()
+    w = client.post(f"/api/workouts/{w['id']}/exercises", json={"exercise_id": e["id"]}).json()
+    assert w["exercises"][0]["unit"] == "seconds"
+    from app.training import next_set, set_label, set_push_text, workout_full
+    client.patch(f"/api/sets/{w['exercises'][0]['sets'][0]['id']}", json={"reps": 45})
+    n = next_set(workout_full(w["id"]))
+    assert set_label(n) == "Plank hold, set 1, 0 kg × 45 s" and set_push_text(n) == ("Plank hold, set 1 of 1", "45 s")
+
+
+def test_week_streak(client):
+    from app.core import ex
+    bench = ex_id(client, "Bench Press")
+    a = client.post("/api/routines", json={"user": "Filipe", "name": "A", "items": [{"exercise_id": bench, "sets": 1}]}).json()
+    b = client.post("/api/routines", json={"user": "Filipe", "name": "B", "items": [{"exercise_id": bench, "sets": 1}]}).json()
+
+    def do(rid, days_ago):
+        w = client.post("/api/workouts", json={"user": "Filipe", "routine_id": rid}).json()
+        client.patch(f"/api/sets/{w['exercises'][0]['sets'][0]['id']}", json={"weight": 50, "reps": 5, "done": True})
+        client.patch(f"/api/workouts/{w['id']}", json={"finish": True})
+        from datetime import timedelta
+
+        from app.core import local_today, week_start
+        day = week_start(local_today()) - timedelta(days=days_ago)
+        ex("UPDATE workouts SET started_at = ? WHERE id = ?", (f"{day.isoformat()}T12:00:00+00:00", w["id"]))
+    for weeks_back in (1, 2):           # Mondays one and two weeks back: both routines
+        do(a["id"], 7 * weeks_back)
+        do(b["id"], 7 * weeks_back)
+    do(a["id"], 21)                      # three weeks back: incomplete
+    wk = client.get("/api/week", params={"user": "Filipe"}).json()
+    assert wk["streak"] == 2 and wk["done"] == 0

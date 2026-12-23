@@ -73,7 +73,8 @@ async function viewHome() {
         <div class="item-sub">${today[0].sets} set${today[0].sets === 1 ? "" : "s"}, ${kg(today[0].volume)} lifted</div></a>`
       : `<a class="btn btn-primary btn-block btn-big" href="#/train">Go to Train</a>`}
     ${wk.total && !active ? `<a class="item spread" href="#/train" style="margin-top:10px"><span>Workouts this week${wk.plan && wk.plans.length > 1 ? ` (${esc(wk.plan)})` : ""}</span>
-      <span class="wk-dots">${weekDots(wk)} <span class="${wk.done >= wk.total ? "ok-text" : "muted"}">${wk.done} of ${wk.total}</span></span></a>` : ""}
+      <span class="wk-dots">${weekDots(wk)} <span class="${wk.done >= wk.total ? "ok-text" : "muted"}">${wk.done} of ${wk.total}</span></span></a>
+      ${wk.streak ? `<p class="small muted" style="margin:2px 0 0">${wk.streak} complete week${wk.streak === 1 ? "" : "s"} in a row</p>` : ""}` : ""}
     ${cardio && cardio.goal_per_week ? `<a class="item spread" href="#/train" style="margin-top:4px"><span>Cardio this week</span>
       <span class="${cardio.this_week >= cardio.goal_per_week ? "ok-text" : "muted"}">${cardio.this_week} of ${cardio.goal_per_week}${cardio.this_week >= cardio.goal_per_week ? " ✓" : ""}</span></a>` : ""}
     ${weight ? `<div class="item spread" style="margin-top:4px"><a href="#/weight" style="flex:1;min-height:var(--tap);display:flex;flex-direction:column;justify-content:center;color:inherit">
@@ -277,6 +278,7 @@ async function viewWorkout(id) {
   // Exercises with every set ticked fold to one line during a live workout, so the page shows what is left
   const opened = new Set();
   const allDone = (e) => e.sets.length > 0 && e.sets.every((x) => x.done);
+  const nextOf = (e) => e.sets.find((x) => !x.done);
   let lastTicked = null;
   const sameGroup = (e) => {  // the exercise just ticked, or its superset partners
     if (e.exercise_id === lastTicked) return true;
@@ -331,17 +333,18 @@ async function viewWorkout(id) {
           ${upHint(e)}
           ${!e.previous.length ? `<div class="ex-last">First time logging this one</div>` : e.unilateral ? `<div class="ex-last">Last time ${setsText(e.previous)}</div>` : ""}
           ${e.last_note && !e.note ? `<div class="ex-last">Last note: ${esc(e.last_note)}</div>` : ""}
-          <table class="sets${e.unilateral ? " uni" : ""}"><thead><tr><th>Set</th>${e.unilateral ? "" : "<th>Last</th>"}<th>kg</th>${e.unilateral ? "<th>Left</th><th>Right</th>" : "<th>Reps</th>"}<th>RIR</th><th><span class="sr">Done</span></th></tr></thead><tbody>
+          <table class="sets${e.unilateral ? " uni" : ""}"><thead><tr><th>Set</th>${e.unilateral ? "" : "<th>Last</th>"}<th>kg</th>${e.unilateral ? "<th>Left</th><th>Right</th>" : `<th>${e.unit === "seconds" ? "Sec" : "Reps"}</th>`}<th>RIR</th><th><span class="sr">Done</span></th></tr></thead><tbody>
           ${e.sets.map((s, i) => { const label = s.kind === "warmup" ? "W" : s.kind === "drop" ? "↓" : String(++n); return `<tr class="${s.done ? "done" : ""}${s.kind === "warmup" ? " warm" : ""}${s.kind === "drop" ? " drop" : ""}" data-set="${s.id}">
             <td class="n">${s.kind === "drop" ? `<span class="setno" aria-label="Drop set">↳<small>drop</small></span>` : `<button class="setno" data-kind aria-label="Set ${label}: tap to mark as warm-up or working set">${label}</button>`}</td>
             ${e.unilateral ? "" : `<td class="prev">${e.previous[i] ? `<button data-copy="${i}" aria-label="Use last time">${load(e.previous[i].weight)}×${repsText(e.previous[i])}</button>` : "–"}</td>`}
             <td class="in"><input type="text" inputmode="decimal" data-f="weight" value="${s.weight ? num(s.weight) : ""}" placeholder="0" aria-label="Weight, set ${i + 1}"></td>
-            <td class="in"><input type="text" inputmode="numeric" pattern="[0-9]*" data-f="reps" value="${s.reps || ""}" placeholder="0" aria-label="${e.unilateral ? "Left reps" : "Reps"}, set ${i + 1}"></td>
+            <td class="in"><input type="text" inputmode="numeric" pattern="[0-9]*" data-f="reps" value="${s.reps || ""}" placeholder="0" aria-label="${e.unilateral ? "Left reps" : e.unit === "seconds" ? "Seconds" : "Reps"}, set ${i + 1}"></td>
             ${e.unilateral ? `<td class="in"><input type="text" inputmode="numeric" pattern="[0-9]*" data-f="reps_r" value="${s.reps_r || ""}" placeholder="0" aria-label="Right reps, set ${i + 1}"></td>` : ""}
             <td class="rir"><button data-rir aria-label="Reps in reserve, set ${i + 1}" class="${s.rir != null ? "set" : ""}">${s.rir != null ? s.rir : s.target_rir != null ? s.target_rir : "–"}</button></td>
             <td><button class="plate" data-done aria-label="Set ${i + 1} done" aria-pressed="${!!s.done}">✓</button></td></tr>`; }).join("")}
           </tbody></table>
           <input class="ex-note" data-note="${e.exercise_id}" value="${esc(e.note || "")}" placeholder="${e.last_note ? "Note (last: " + esc(e.last_note) + ")" : "Add a note: seat, grip, how it felt"}" maxlength="200" aria-label="Note for ${esc(e.name)}">
+          ${e.unit === "seconds" && live && nextOf(e) ? `<button class="btn btn-block" data-hold="${e.exercise_id}" style="margin-top:6px">⏱ Start ${nextOf(e).reps || 30} s hold</button>` : ""}
           <div class="ex-foot"><button class="btn-link" data-addset="${e.exercise_id}">Add set</button>
             ${e.sets.some((x) => x.done && x.kind !== "warmup") ? `<button class="btn-link" data-drop="${e.exercise_id}">Drop set</button>` : ""}
             </div>
@@ -374,7 +377,7 @@ async function viewWorkout(id) {
     if (n) view.querySelector(`tr[data-set="${n.s.id}"]`)?.classList.add("next");
     return n;
   };
-  const nextLabel = (n, cur = null) => (n ? `Next: ${n.e === cur ? "" : `${n.e.name}, `}${n.s.kind === "warmup" ? "warm-up" : n.s.kind === "drop" ? "drop set" : `set ${n.e.sets.slice(0, n.i + 1).filter((x) => x.kind === "normal").length}`}, ${load(n.s.weight)} × ${repsText(n.s)}${n.s.target_rir != null ? `, RIR ${n.s.target_rir}` : ""}` : "All sets done: add an exercise or finish");
+  const nextLabel = (n, cur = null) => (n ? `Next: ${n.e === cur ? "" : `${n.e.name}, `}${n.s.kind === "warmup" ? "warm-up" : n.s.kind === "drop" ? "drop set" : `set ${n.e.sets.slice(0, n.i + 1).filter((x) => x.kind === "normal").length}`}, ${n.e.unit === "seconds" ? `${n.s.reps} s` : `${load(n.s.weight)} × ${repsText(n.s)}`}${n.s.target_rir != null ? `, RIR ${n.s.target_rir}` : ""}` : "All sets done: add an exercise or finish");
   // A workout added afterwards to a past day has no running clock
   const tickClock = () => { const c = $("#clock"); if (!c) return; const m = mins(w.started_at, new Date().toISOString()); c.textContent = m > 720 ? "logged afterwards" : dur(m); };
   clearInterval(clockTimer);
@@ -592,6 +595,14 @@ async function viewWorkout(id) {
         w = await api(`workouts/${id}/exercises/${b.dataset.ss}`, { method: "PATCH", body: { superset_next: b.dataset.on === "1" } });
         return render();
       }
+      if (b.dataset.hold) {
+        // Holds (plank): count the set's seconds down on the timer bar; tick the set when it ends
+        const e = w.exercises.find((x) => x.exercise_id == b.dataset.hold);
+        const s = nextOf(e);
+        const v = Math.round(parseNum(view.querySelector(`tr[data-set="${s.id}"] [data-f="reps"]`)?.value || "")) || s.reps || 30;
+        Rest.start(v, null, `Hold: ${e.name}`);
+        return;
+      }
       if (b.dataset.addset) { w = await api("sets", { method: "POST", body: { workout_id: Number(id), exercise_id: Number(b.dataset.addset) } }); return render(); }
       if (b.dataset.rmset) { w = await api(`sets/${b.dataset.rmset}`, { method: "DELETE" }); return render(); }
       if (b.dataset.rmex) {
@@ -710,6 +721,9 @@ async function viewExercise(id) {
       <div class="seg" role="radiogroup" aria-label="Sides" style="margin-top:8px">
         <button data-uni="0" class="${!st.exercise.unilateral ? "on" : ""}">Both sides together</button>
         <button data-uni="1" class="${st.exercise.unilateral ? "on" : ""}">One side at a time</button></div>
+      <div class="seg" role="radiogroup" aria-label="What a set counts" style="margin-top:8px">
+        <button data-unit="reps" class="${st.exercise.unit !== "seconds" ? "on" : ""}">Reps</button>
+        <button data-unit="seconds" class="${st.exercise.unit === "seconds" ? "on" : ""}">Seconds (holds)</button></div>
       <h2>Machines</h2>
       <p class="small muted">Do it on more than one machine (say a big and a small cable tower)? Name them and pick one in the workout; each keeps its own last weights.</p>
       <form id="vform" class="row" novalidate><input id="vname" placeholder="Machine name, e.g. Big cables" maxlength="30" autocomplete="off" enterkeyhint="done">
@@ -736,8 +750,8 @@ async function viewExercise(id) {
       return;
     }
     if (b.dataset.vdel) return saveVariants(st.exercise.variants.filter((_, i) => i != b.dataset.vdel));
-    if (b.dataset.wm || b.dataset.uni) {
-      const body = b.dataset.wm ? { weight_mode: b.dataset.wm } : { unilateral: b.dataset.uni === "1" };
+    if (b.dataset.wm || b.dataset.uni || b.dataset.unit) {
+      const body = b.dataset.wm ? { weight_mode: b.dataset.wm } : b.dataset.unit ? { unit: b.dataset.unit } : { unilateral: b.dataset.uni === "1" };
       api(`exercises/${id}`, { method: "PATCH", body }).then((ex) => { st.exercise = ex; S.exercises = null; render(); toast("Saved"); }).catch(fail);
     }
   };

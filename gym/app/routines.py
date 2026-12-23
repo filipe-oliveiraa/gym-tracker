@@ -126,6 +126,7 @@ class Week(BaseModel):
     next_id: int | None = Field(None, description="First routine not done this week; null when all are done")
     done: int
     total: int
+    streak: int = Field(0, description="Weeks in a row with every routine of the plan done (this week counts once complete)")
 
 
 @router.get("/api/week", tags=["Routines"], summary="This week's checklist of the active plan", response_model=Week)
@@ -146,7 +147,24 @@ def week(user: str):
         out.append(WeekRoutine(id=r["id"], name=r["name"], plan=r["plan"], exercises=n, done_day=day))
     nxt = next((r.id for r in out if not r.done_day), None)
     return Week(plan=plan, plans=plans_of(user), start=start.isoformat(), routines=out, next_id=nxt,
-                done=sum(1 for r in out if r.done_day), total=len(out))
+                done=sum(1 for r in out if r.done_day), total=len(out), streak=_streak(user, rs, start, nxt is None))
+
+
+def _streak(user, rs, start, this_week_done):
+    """Complete weeks in a row, counting back from last week (plus this one once it is complete)."""
+    if not rs:
+        return 0
+    ids, names = {r["id"] for r in rs}, {r["name"]: r["id"] for r in rs}
+    n = 1 if this_week_done else 0
+    for k in range(1, 105):
+        a = start - timedelta(days=7 * k)
+        got = {w["routine_id"] if w["routine_id"] in ids else names.get(w["name"])
+               for w in q("""SELECT routine_id, name FROM workouts WHERE user = ? AND ended_at IS NOT NULL
+                             AND started_at >= ? AND started_at < ?""", (user, _utc(a), _utc(a + timedelta(days=7))))}
+        if not ids <= got:
+            break
+        n += 1
+    return n
 
 
 class PlanIn(BaseModel):
