@@ -26,7 +26,8 @@ async function route() {
     if (page === "workout") return await viewWorkout(arg);
     if (page === "train") return await viewTrain(arg);
     if (page === "me") return viewMe();
-    if (page === "progress") return arg === "exercises" ? await viewExercises() : arg === "history" ? await viewHistory() : await viewMuscles(arg === "muscles" ? arg2 : undefined);
+    if (page === "progress") return arg === "exercises" ? await viewExercises() : arg === "history" ? await viewHistory()
+      : arg === "muscles" ? await viewMuscles(arg2) : await viewProgress();
     if (page === "history") return await viewHistory();
     if (page === "exercises") return await viewExercises();
     if (page === "exercise") return await viewExercise(arg);

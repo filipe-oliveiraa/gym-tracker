@@ -2451,7 +2451,7 @@
   "info": {
     "description": "Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
     "title": "Gym Tracker API",
-    "version": "2.1.0"
+    "version": "2.2.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4431,6 +4431,47 @@
           }
         },
         "summary": "Working sets per muscle in a week",
+        "tags": [
+          "Progress"
+        ]
+      }
+    },
+    "/api/progress/strength": {
+      "get": {
+        "description": "Per exercise done in the last 3 weeks (12 weeks of history, the station used last time): `up` when the\nlast session's best set beats every earlier one, `stalled` after 3 sessions in a row without beating the best\nbefore them, else `steady`. `best` is the last session's best set, `note` says what changed.",
+        "operationId": "strength_api_progress_strength_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "title": "User",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exercises going up and stalled",
         "tags": [
           "Progress"
         ]

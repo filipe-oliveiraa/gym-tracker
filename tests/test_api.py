@@ -1091,3 +1091,27 @@ def test_saved_meals_shared_and_copied_to_the_other_person(client):
     client.delete(f"/api/meals/{private['id']}")
     assert client.post(f"/api/meals/{private['id']}/log", json={"user": "Filipe", "day": "2026-12-21",
                                                                  "meal": "lunch"}).status_code == 404
+
+
+def test_strength_up_and_stalled(client):
+    from app.core import ex
+    bench, squat, row = ex_id(client, "Bench Press"), ex_id(client, "Squat"), ex_id(client, "Barbell Row")
+    for kg, reps in [(80, 8), (80, 9), (82.5, 8)]:            # going up: weight added last time
+        log(client, "Filipe", bench, [(kg, reps), (kg, reps - 1)])
+    for kg, reps in [(100, 5), (100, 6), (100, 6), (100, 5), (100, 6)]:   # best 100 x 6, then 3 without beating it
+        log(client, "Filipe", squat, [(kg, reps)])
+    for kg, reps in [(60, 15), (60, 16)]:                     # past 12 reps still counts as progress
+        log(client, "Filipe", row, [(kg, reps)])
+    # spread the sessions over the last weeks, oldest first
+    ex("UPDATE workouts SET started_at = strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now', printf('-%d days', 20 - id))")
+    r = client.get("/api/progress/strength", params={"user": "Filipe"}).json()
+    by = {x["name"]: x for x in r["exercises"]}
+    assert by["Bench Press"]["status"] == "up" and by["Bench Press"]["note"] == "+2.5 kg"
+    assert by["Bench Press"]["best"] == "82.5 kg × 8"
+    assert by["Squat"]["status"] == "stalled" and by["Squat"]["note"] == "3 sessions without beating 100 kg × 6"
+    assert by["Barbell Row"]["status"] == "up" and by["Barbell Row"]["note"] == "+1 rep"
+    assert {x["name"] for x in r["up"]} == {"Bench Press", "Barbell Row"} and [x["name"] for x in r["stalled"]] == ["Squat"]
+    # not done for more than 3 weeks: left out
+    ex("UPDATE workouts SET started_at = strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now', '-40 days')")
+    assert client.get("/api/progress/strength", params={"user": "Filipe"}).json()["exercises"] == []
+    assert client.get("/api/progress/strength", params={"user": "Sofia"}).json() == {"up": [], "stalled": [], "exercises": []}

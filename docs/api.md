@@ -9,7 +9,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | Format | JSON in and out, except `/api/export.csv` |
 | Times | ISO 8601. Stored and returned in UTC. Input without a timezone is read as the Pi's local time (Europe/Lisbon) |
 | Units | kg, as the exercise's `weight_mode` says (`total`, or `each` = per dumbbell/side). `weight: 0` means bodyweight. Unilateral exercises (`unilateral: 1`) use `reps` for the left side and `reps_r` for the right |
-| Versioning | `info.version` in the schema (now 2.1.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
+| Versioning | `info.version` in the schema (now 2.2.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
 | Rate limits, pagination | None, except `limit`/`offset` on `GET /api/workouts` |
 
 ## Errors
@@ -66,6 +66,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 ### Progress
 | Method and path | Does |
 |---|---|
+| `GET /api/progress/strength?user=` | Exercises done in the last 3 weeks (12 weeks of history, the station used last): `status` `up` (last session's best set beats every earlier one), `stalled` (3 sessions without beating the best before them) or `steady`, with `best` ("82.5 kg × 8") and `note` ("+2.5 kg", "3 sessions without beating 100 kg × 6"). `up` and `stalled` hold the 3 most recent of each |
 | `GET /api/summary?user=` | Workouts in the last 7 days, total, last 12 weeks, records of the last 30 days |
 | `GET /api/export.csv?user=` | Every completed set as CSV (`reps_right` filled for unilateral sets) |
 | `GET /api/export/food.csv?user=` | Every logged food: day, meal, name, brand, grams, kcal and macros, barcode |

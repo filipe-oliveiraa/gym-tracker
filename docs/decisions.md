@@ -93,5 +93,5 @@ Leaving an open workout for Food or Home and tapping Train showed the Train page
 ## Notification text (Dec 2026)
 "Next: Lateral Raise, set 1, 6 × 15, RIR 2" read as noise on the lock screen. The push now uses the title for what to do ("Lateral Raise, set 2 of 3"), the body for the numbers in words ("6 kg for 12 reps, RIR 2") and the subtitle for the state ("Rest over", "Done"). The server builds it from the open workout instead of reusing the app's short label.
 
-## Progress opens on Muscles (Dec 2026)
-History is a log, not progress, and Filipe found it odd as the first thing in Progress. Progress now opens on Muscles (this week's sets per muscle, readable at a glance), then Exercises, then History (`#/progress/history`).
+## Progress is one overview page (Dec 2026)
+History is a log, not progress, and Filipe found it odd as the first thing in Progress. Progress is now one short page with only what is worth acting on: exercises going up and stalled (3 sessions without a better best set; Epley without the 12-rep cap so high-rep work counts), one line about this week's sets per muscle, and links to Exercises and History (`#/progress/history`). Weight and recent records stay on Home, not repeated here. Filipe asked for "nothing with too much content".

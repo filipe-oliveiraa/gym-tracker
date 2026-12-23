@@ -175,9 +175,13 @@ def main():
             page.locator('#tabs a[data-tab="train"]').click()               # Train shows what was done today
             expect(page.locator("#view")).to_contain_text("Done today")
             page.locator('#tabs a[data-tab="progress"]').click()
+            expect(page.locator("#view")).to_contain_text("Trends show up after an exercise is in two workouts")
+            expect(page.locator("#view")).to_contain_text("muscles in the 10 to 20 sets range")
+            page.locator('#view a[href="#/progress/history"]').click()
             expect(page.locator(".item")).to_have_count(1)
             expect(page.locator(".item")).to_contain_text("3 sets")
-            page.get_by_role("tab", name="Exercises").click()
+            page.get_by_role("link", name="‹ Progress").click()
+            page.locator('#view a[href="#/progress/exercises"]').click()
             page.locator(".item", has_text="Bench Press").first.click()
             expect(page.locator(".records")).to_contain_text("62.5 kg")
             shot("exercise")
@@ -278,7 +282,7 @@ def main():
             expect(page.locator("#view h1")).to_be_visible()
             page.locator('#tabs a[data-tab="progress"]').click()          # tapping it again: its start
             expect(page).to_have_url(re.compile(r"#/progress$"))
-            page.get_by_role("tab", name="Exercises").click()
+            page.locator('#view a[href="#/progress/exercises"]').click()
             page.locator(".item", has_text="Triceps Pushdown").first.click()
             for m in ("Big cables", "Small cables"):
                 page.locator("#vname").fill(m)
@@ -434,7 +438,7 @@ def main():
             shot("muscles")
             # Accessibility floor on the main screens: nothing under 24 px, readable contrast, no sideways scroll
             for route_ in ("#/", "#/train", "#/food", "#/foodweek", "#/weight", "#/progress", "#/progress/history",
-                           "#/progress/exercises", "#/routines", "#/me"):
+                           "#/progress/muscles", "#/progress/exercises", "#/routines", "#/me"):
                 page.goto(base + route_)
                 page.wait_for_timeout(400)
                 found = page.evaluate(AUDIT_JS)

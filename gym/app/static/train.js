@@ -185,12 +185,33 @@ function cardioSheet(day, plan) {
 }
 
 // Progress: History and Exercises under one tab
-function progressSeg(on) {
-  return `<div class="seg" role="tablist" style="margin-bottom:14px">
-    <a role="tab" href="#/progress" class="${on === "muscles" ? "on" : ""}" aria-selected="${on === "muscles"}">Muscles</a>
-    <a role="tab" href="#/progress/exercises" class="${on === "exercises" ? "on" : ""}" aria-selected="${on === "exercises"}">Exercises</a>
-    <a role="tab" href="#/progress/history" class="${on === "history" ? "on" : ""}" aria-selected="${on === "history"}">History</a></div>
-`;
+// Sub-pages of Progress go back to the overview
+function progressBack(title) {
+  return `<a href="#/progress" class="btn-link" style="display:inline-flex">‹ Progress</a><h1 style="margin-top:4px">${title}</h1>`;
+}
+
+// Progress: answers "am I getting stronger, and where not?" in one screen. Only what is worth acting on.
+async function viewProgress() {
+  const [st, m] = await Promise.all([api(`progress/strength?user=${U()}`), api(`progress/muscles?user=${U()}`)]);
+  const [lo, hi] = m.range;
+  const low = m.muscles.filter((x) => x.sets < lo).map((x) => x.muscle);
+  const inRange = m.muscles.filter((x) => x.sets >= lo && x.sets <= hi).length;
+  const row = (x, arrow, cls, sub) => `<a class="item spread" href="#/exercise/${x.exercise_id}">
+      <div><div><span class="${cls}" aria-hidden="true">${arrow}</span> ${esc(x.name)}</div><div class="item-sub">${sub}</div></div><span class="muted">›</span></a>`;
+  view.innerHTML = `<h1>Progress</h1>
+    <h2>Strength</h2>
+    ${st.up.length || st.stalled.length ? `<div class="list">
+      ${st.up.map((x) => row(x, "↑", "ok-text", `${esc(x.best)}, ${esc(x.note)}`)).join("")}
+      ${st.stalled.map((x) => row(x, "→", "muted", esc(x.note))).join("")}</div>
+      ${st.stalled.length ? `<p class="small muted" style="margin-top:8px">Stalled: try one more rep at the same weight next time, or ask your coach about a change.</p>` : ""}`
+      : `<p class="muted">${st.exercises.length ? "Holding steady: no new bests and nothing stalled." : "Trends show up after an exercise is in two workouts."}</p>`}
+    <h2>This week</h2>
+    <a class="item spread" href="#/progress/muscles"><div><div>${m.muscles.length ? `${inRange} of ${m.muscles.length} muscles in the ${lo} to ${hi} sets range` : "No sets yet this week"}</div>
+      ${low.length ? `<div class="item-sub">Below: ${esc(low.slice(0, 4).join(", "))}${low.length > 4 ? "…" : ""}</div>` : ""}</div><span class="muted">›</span></a>
+    <div class="list" style="margin-top:18px">
+      <a class="item spread" href="#/progress/exercises"><div><div class="item-title">Exercises</div><div class="item-sub">Records and charts per exercise</div></div><span class="muted">›</span></a>
+      <a class="item spread" href="#/progress/history"><div><div class="item-title">History</div><div class="item-sub">Past workouts, to look back or fix one</div></div><span class="muted">›</span></a>
+    </div>`;
 }
 
 // Working sets per muscle in a week (Monday to Sunday) against the usual 10 to 20 range
@@ -200,7 +221,7 @@ async function viewMuscles(weekArg) {
   const thisWeek = m.to >= isoDay(new Date());
   const top = Math.max(hi + 4, ...m.muscles.map((x) => x.sets));
   const state = (n) => (n < lo ? "low" : n > hi ? "high" : "ok");
-  view.innerHTML = `<h1>Progress</h1>${progressSeg("muscles")}
+  view.innerHTML = `${progressBack("Sets per muscle")}
     <div class="spread"><a class="icon-btn btn" href="#/progress/muscles/${shiftDay(m.from, -7)}" aria-label="Previous week">‹</a>
       <span class="small">${thisWeek ? "This week" : `${fmtDate(m.from + "T12:00:00")} to ${fmtDate(m.to + "T12:00:00")}`}</span>
       ${thisWeek ? `<span class="icon-btn btn" aria-hidden="true" style="opacity:.3">›</span>` : `<a class="icon-btn btn" href="#/progress/muscles/${shiftDay(m.from, 7)}" aria-label="Next week">›</a>`}</div>
@@ -597,7 +618,7 @@ async function viewWorkout(id) {
 
 async function viewHistory() {
   const list = await api(`workouts?user=${U()}&limit=200`);
-  view.innerHTML = `<h1>Progress</h1>${progressSeg("history")}` + (list.length ? `<div class="list">` + list.map((w) => `
+  view.innerHTML = progressBack("History") + (list.length ? `<div class="list">` + list.map((w) => `
     <a class="item" href="#/workout/${w.id}">
       <div class="spread"><span class="item-title">${esc(w.name)}${w.source === "import" ? ` <span class="chip">Imported</span>` : ""}</span><span class="small muted">${fmtDate(w.started_at)}</span></div>
       <div class="item-sub">${dur(mins(w.started_at, w.ended_at))}, ${w.sets} set${w.sets === 1 ? "" : "s"}, ${kg(w.volume)} lifted</div>
@@ -606,14 +627,16 @@ async function viewHistory() {
 }
 
 async function viewExercises() {
-  const all = await exercises(true);
-  view.innerHTML = `<h1>Progress</h1>${progressSeg("exercises")}<input id="q" type="search" placeholder="Search by name or muscle" style="margin-bottom:8px"><div id="list" class="list"></div>`;
+  const [all, st] = await Promise.all([exercises(true), api(`progress/strength?user=${U()}`).catch(() => ({ exercises: [] }))]);
+  const trend = Object.fromEntries(st.exercises.map((x) => [x.exercise_id, x]));
+  view.innerHTML = `${progressBack("Exercises")}<input id="q" type="search" placeholder="Search by name or muscle" style="margin-bottom:8px"><div id="list" class="list"></div>`;
   const render = () => {
     const qv = $("#q").value.toLowerCase();
     const hits = all.filter((e) => !qv || e.name.toLowerCase().includes(qv) || e.muscle.toLowerCase().includes(qv));
     hits.sort((a, b) => (b.last_used || "").localeCompare(a.last_used || "") || a.name.localeCompare(b.name));
     $("#list").innerHTML = hits.map((e) => `<a class="item spread" href="#/exercise/${e.id}">
-      <div><div>${esc(e.name)}</div><div class="item-sub">${esc(e.muscle)}, ${esc(e.equipment.toLowerCase())}</div></div>
+      <div><div>${trend[e.id] && trend[e.id].status !== "steady" ? `<span class="${trend[e.id].status === "up" ? "ok-text" : "muted"}" aria-label="${trend[e.id].status === "up" ? "Going up" : "Stalled"}">${trend[e.id].status === "up" ? "↑" : "→"}</span> ` : ""}${esc(e.name)}</div>
+        <div class="item-sub">${trend[e.id] ? `${esc(trend[e.id].best)}, ` : ""}${esc(e.muscle)}, ${esc(e.equipment.toLowerCase())}</div></div>
       <span class="small muted">${e.last_used ? ago(e.last_used) : ""}</span></a>`).join("");
   };
   $("#q").oninput = render;
