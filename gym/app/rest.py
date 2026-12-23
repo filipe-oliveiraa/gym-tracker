@@ -7,7 +7,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from .core import _lock, check_user, ex, notify_service, now, q1, users
-from .training import next_set, set_label, workout_full
+from .training import next_set, set_label, set_push_text, workout_full
 
 router = APIRouter()
 
@@ -42,13 +42,15 @@ class RestPush(BaseModel):
     label: str = Field("", max_length=120, description="What comes next, shown in the notification")
 
 
-def _push(title, message, actions=False, user=None, loud=True):
+def _push(title, message, actions=False, user=None, loud=True, subtitle=None):
     """Notification payload. `actions` adds the "Done ✓" button that ticks the next set from the lock screen."""
     push = {"sound": {"name": "default", "critical": 1, "volume": REST_VOLUME}, "interruption-level": "critical"} \
         if loud else {"interruption-level": "passive"}
     # Critical alert: plays through silent mode and Focus and over music, at a moderate volume. Needs "Critical
     # Alerts" allowed for the Home Assistant app on the iPhone; without it iOS delivers a normal notification.
     data = {"tag": "gym-rest", "push": push}
+    if subtitle:
+        data["subtitle"] = subtitle
     if actions:
         data["actions"] = [{"action": f"{DONE_ACTION}{user}", "title": "Done ✓",
                             "activationMode": "background", "authenticationRequired": False}]
@@ -72,9 +74,16 @@ def _schedule(user, svc, delay, payload):
     _rest_tasks[user] = asyncio.create_task(fire())
 
 
-def _has_next(user):
+def _next_text(user):
+    """(title, body) for this person's next set, or None without an open workout or with nothing left."""
     w = q1("SELECT id FROM workouts WHERE user = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1", (user,))
-    return bool(w and next_set(workout_full(w["id"])))
+    n = w and next_set(workout_full(w["id"]))
+    return set_push_text(n) if n else None
+
+
+def _go_push(user, text):
+    """The rest-over push: the next set as the title, its numbers below, the button to tick it once done."""
+    return _push(text[0], text[1], True, user, subtitle="Rest over")
 
 
 @router.post("/api/rest/push", tags=["Workouts"], summary="Push when the rest ends")
@@ -89,7 +98,8 @@ async def schedule_rest_push(body: RestPush):
     delay = body.end_ms / 1000 - datetime.now(UTC).timestamp()
     if not svc or delay < 1 or delay > 900:
         return {"scheduled": False}
-    _schedule(body.user, svc, delay, _push("Rest over", body.label or "Next set", _has_next(body.user), body.user))
+    text = _next_text(body.user)
+    _schedule(body.user, svc, delay, _go_push(body.user, text) if text else _push("Rest over", body.label or "Next set"))
     return {"scheduled": True, "in_s": round(delay)}
 
 
@@ -135,7 +145,7 @@ def tick_next(user):
         ex("UPDATE sets SET rir = target_rir WHERE id = ? AND rir IS NULL", (s["id"],))
         ex("UPDATE sets SET done = 1, done_at = ? WHERE id = ? AND done = 0", (now(), s["id"]))
     ticked = {"id": s["id"], "exercise": e["name"], "weight": s["weight"], "reps": s["reps"],
-              "what": set_label(n).split(", ", 1)[1]}
+              "what": set_label(n).split(", ", 1)[1], "title": set_push_text(n)[0]}
     n2 = next_set(workout_full(w["id"]))
     if not n2:
         return {"ticked": ticked, "label": set_label(None), "rest_s": 0, "status": "finished"}
@@ -143,9 +153,10 @@ def tick_next(user):
         and n2["i"] == n["i"] + 1
     same_round = e["superset"] and n2["e"]["superset"] == e["superset"] and \
         n2["e"]["exercise_id"] != e["exercise_id"] and n2["i"] == n["i"]
+    nxt = {"next_title": set_push_text(n2)[0], "next_body": set_push_text(n2)[1]}
     if drop_next or same_round:
-        return {"ticked": ticked, "label": set_label(n2, e), "rest_s": 0, "status": "now"}
-    return {"ticked": ticked, "label": set_label(n2, e), "rest_s": int(e["rest_s"] or 120), "status": "rest"}
+        return {"ticked": ticked, "label": set_label(n2, e), "rest_s": 0, "status": "now", **nxt}
+    return {"ticked": ticked, "label": set_label(n2, e), "rest_s": int(e["rest_s"] or 120), "status": "rest", **nxt}
 
 
 async def done_and_notify(user):
@@ -165,15 +176,16 @@ async def done_and_notify(user):
         except Exception as e:  # noqa: BLE001
             print(f"rest push failed: {e}")
     t = r["ticked"]
-    done = f"✓ {t['exercise']}, {t['what']}" if t else ""
+    done = f"✓ {t['title']}" if t else ""
+    nxt = (r.get("next_title"), r.get("next_body"))
     if r["status"] == "rest":
         m, sec = divmod(r["rest_s"], 60)
-        await send(_push(done, f"Rest {m}:{sec:02d}. Next: {r['label']}", loud=False))
-        _schedule(user, svc, r["rest_s"], _push("Rest over", f"Next: {r['label']}", True, user))
+        await send(_push(done, f"Rest {m}:{sec:02d}, then {nxt[0]}: {nxt[1]}", loud=False, subtitle="Done"))
+        _schedule(user, svc, r["rest_s"], _go_push(user, nxt))
         _rest_state[user] = {"end_ms": int((datetime.now(UTC).timestamp() + r["rest_s"]) * 1000),
                              "label": f"Next: {r['label']}"}
     elif r["status"] == "now":
-        await send(_push(done or "Next", f"Now: {r['label']}", True, user))
+        await send(_push(nxt[0], nxt[1], True, user, subtitle="Now, no rest"))
     else:
         await send(_push(done or "Gym", r["label"], loud=False))
     return r
@@ -230,10 +242,14 @@ async def listen_actions():
                     raise RuntimeError("HA websocket auth failed")
                 await ws.send(json.dumps({"id": 1, "type": "subscribe_events",
                                           "event_type": "mobile_app_notification_action"}))
+                res = json.loads(await ws.recv())
+                if not res.get("success"):
+                    raise RuntimeError(f"HA refused the subscription: {res.get('error')}")
                 print("listening for notification buttons")
                 async for raw in ws:
                     m = json.loads(raw)
                     if m.get("type") == "event":
+                        print(f"notification button: {(m['event'].get('data') or {}).get('action')}")
                         try:
                             await handle_event(m["event"].get("data"))
                         except Exception as e:  # noqa: BLE001

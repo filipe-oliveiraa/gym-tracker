@@ -274,7 +274,10 @@ def main():
             expect(page.locator("#view")).to_contain_text("1 of 3 this week")
 
             # Machines: name two cable towers on the exercise, then pick one inside a workout
-            page.locator('#tabs a[data-tab="progress"]').click()
+            page.locator('#tabs a[data-tab="progress"]').click()          # back where Progress was left
+            expect(page.locator("#view h1")).to_be_visible()
+            page.locator('#tabs a[data-tab="progress"]').click()          # tapping it again: its start
+            expect(page).to_have_url(re.compile(r"#/progress$"))
             page.get_by_role("tab", name="Exercises").click()
             page.locator(".item", has_text="Triceps Pushdown").first.click()
             for m in ("Big cables", "Small cables"):
@@ -291,6 +294,11 @@ def main():
             tri.get_by_role("radio", name="Small cables").click()
             expect(tri.get_by_role("radio", name="Small cables")).to_have_attribute("aria-checked", "true")
             shot("machines")
+            # Leaving an open workout and tapping Train again lands back in the workout, not on the Train page
+            page.locator('#tabs a[data-tab="food"]').click()
+            expect(page).to_have_url(re.compile(r"#/food"))
+            page.locator('#tabs a[data-tab="train"]').click()
+            expect(page.locator("section.ex", has_text="Triceps Pushdown")).to_be_visible()
             page.once("dialog", lambda d: d.accept())
             page.get_by_role("button", name="Discard workout").click()
             expect(page.get_by_role("button", name="Start empty workout")).to_be_visible()

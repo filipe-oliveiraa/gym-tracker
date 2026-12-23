@@ -86,3 +86,9 @@ Filipe wants to log sets without unlocking the phone. The rest-over push gets a 
 
 ## Rest +15/−15 is one-off (Dec 2026)
 The app used to remember a +15/−15 adjustment per exercise on the phone, which silently overrode the routine (Filipe saw 2:00 after setting 1:30 in the routines). Filipe expects +15/−15 to change only the running rest. The default lives in one place: the routine's rest per exercise.
+
+## Tabs keep their place (Dec 2026)
+Leaving an open workout for Food or Home and tapping Train showed the Train page with "Continue", then a scroll back to the set. iOS tab bars keep each tab's page and scroll, and tapping the current tab goes to its root (Apple HIG); the app now does the same (`Tabs` in `app.js`, saved in localStorage). With an open workout Train always returns to it. Other tabs reset after 30 minutes, because Food and Progress show "now" and an old day or week would mislead.
+
+## Notification text (Dec 2026)
+"Next: Lateral Raise, set 1, 6 × 15, RIR 2" read as noise on the lock screen. The push now uses the title for what to do ("Lateral Raise, set 2 of 3"), the body for the numbers in words ("6 kg for 12 reps, RIR 2") and the subtitle for the state ("Rest over", "Done"). The server builds it from the open workout instead of reusing the app's short label.

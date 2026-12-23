@@ -219,3 +219,19 @@ def set_label(n, cur=None):
     rir = f", RIR {s['target_rir']}" if s.get("target_rir") is not None else ""
     name = "" if cur is not None and e["exercise_id"] == cur["exercise_id"] else f"{e['name']}, "
     return f"{name}{what}, {w} × {reps}{rir}"
+
+
+def set_push_text(n):
+    """Notification text for the next set: a title you can read at a glance and the numbers on their own line.
+    ("Lateral Raise, set 2 of 3", "6 kg for 12 reps, RIR 2")."""
+    e, s = n["e"], n["s"]
+    w = f"{s['weight']:g} kg"
+    if s["kind"] == "drop":
+        return f"{e['name']}, drop set", f"{w} to failure"
+    if s["kind"] == "warmup":
+        return f"{e['name']}, warm-up", f"{w} for {s['reps']} reps"
+    normal = [x for x in e["sets"] if x["kind"] == "normal"]
+    k = sum(1 for x in e["sets"][:n["i"] + 1] if x["kind"] == "normal")
+    reps = f"{s['reps']}+{s['reps_r']}" if e.get("unilateral") and s.get("reps_r") is not None else f"{s['reps']}"
+    rir = f", RIR {s['target_rir']}" if s.get("target_rir") is not None else ""
+    return f"{e['name']}, set {k} of {len(normal)}", f"{w} for {reps} reps{rir}"

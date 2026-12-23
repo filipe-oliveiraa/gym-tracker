@@ -437,6 +437,8 @@ def test_done_button_ticks_sets_from_the_lock_screen(tmp_path, monkeypatch):
         c.post("/api/rest/push", json={"user": "Filipe", "end_ms": int(time.time() * 1000) + 1200, "label": "Next"})
         time.sleep(1.6)
         assert sent[-1]["data"]["actions"][0]["action"] == "GYM_DONE:Filipe"
+        assert sent[-1]["title"] == "Bench Press, set 1 of 2" and sent[-1]["message"] == "80 kg for 8 reps, RIR 2"
+        assert sent[-1]["data"]["subtitle"] == "Rest over"
         assert sent[-1]["data"]["actions"][0]["activationMode"] == "background"
         # Done: set 1 ticked with its values and RIR = target, quiet confirmation, button push after the rest
         d = c.post("/api/rest/done", json={"user": "Filipe"}).json()
@@ -446,11 +448,12 @@ def test_done_button_ticks_sets_from_the_lock_screen(tmp_path, monkeypatch):
         assert st["end_ms"] > time.time() * 1000 and st["label"] == "Next: set 2, 80 kg × 8, RIR 2"
         s1 = c.get(f"/api/workouts/{w['id']}").json()["exercises"][0]["sets"][0]
         assert s1["done"] == 1 and s1["rir"] == 2 and s1["weight"] == 80
-        assert sent[-1]["title"].startswith("✓ Bench Press, set 1")
+        assert sent[-1]["title"] == "✓ Bench Press, set 1 of 2"
+        assert sent[-1]["message"] == "Rest 0:01, then Bench Press, set 2 of 2: 80 kg for 8 reps, RIR 2"
         assert sent[-1]["data"]["push"] == {"interruption-level": "passive"}
         assert "actions" not in sent[-1]["data"]
         time.sleep(1.5)
-        assert sent[-1]["title"] == "Rest over" and sent[-1]["message"] == "Next: set 2, 80 kg × 8, RIR 2"
+        assert sent[-1]["title"] == "Bench Press, set 2 of 2" and sent[-1]["message"] == "80 kg for 8 reps, RIR 2"
         assert sent[-1]["data"]["actions"] and sent[-1]["data"]["push"]["interruption-level"] == "critical"
         assert c.get("/api/rest/state", params={"user": "Filipe"}).json()["end_ms"] == 0
         # The HA event path: same thing; other buttons and unknown people are ignored
@@ -492,6 +495,7 @@ def test_listener_speaks_the_ha_websocket_protocol(tmp_path, monkeypatch):
         seen.append(_json.loads(await ws.recv()))
         await ws.send(_json.dumps({"type": "auth_ok"}))
         seen.append(_json.loads(await ws.recv()))
+        await ws.send(_json.dumps({"id": 1, "type": "result", "success": True, "result": None}))
         await ws.send(_json.dumps({"id": 1, "type": "event", "event": {"data": {"action": "GYM_DONE:Filipe"}}}))
         await asyncio.sleep(0.5)
 
