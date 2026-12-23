@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.0
+### Features
+- Tick sets from the lock screen with a Done button on the rest notification
+
 ## 0.27.0
 ### Features
 - Rest-over push is a critical alert that sounds over music and in silent mode
