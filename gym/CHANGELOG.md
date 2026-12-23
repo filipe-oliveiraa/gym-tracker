@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.0
+### Features
+- Rest bar with a drag slider and -30, -15, +15, +30 buttons
+
 ## 0.28.2
 ### Fixes
 - Rest +15/-15 changes only the running rest; the routine sets the default
