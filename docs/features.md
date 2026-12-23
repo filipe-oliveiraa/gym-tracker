@@ -40,7 +40,7 @@ Five tabs at the bottom:
 - **Plates** on barbell exercises logged per side: the calculator takes the plates on each side and shows the total with the bar.
 - **Note per exercise** (under the sets): seat height, grip, how it felt. Next time it shows as "Last note" and in the placeholder.
 - **Typo warning**: a weight more than 1.5× (and 10 kg above) your best for that exercise shows "82 kg is 3× your best (27.5). Typo?" without stopping you.
-- Rest over while the phone is locked or you are in another app: a Home Assistant notification ("Rest over. Next: Bench Press, set 2, 82.5 × 8"), time-sensitive so it breaks through Focus. Coming back to the app cancels it.
+- Rest over while the phone is locked or you are in another app: a Home Assistant notification ("Rest over. Next: Bench Press, set 2, 82.5 × 8"), sent as a critical alert at 40% volume, so it sounds even in silent mode or a Focus and plays over music in your headphones. The iPhone must allow "Critical Alerts" for the Home Assistant app (Settings > Notifications > Home Assistant); otherwise it arrives as a normal notification. Coming back to the app cancels it.
 - Rest timer: starts on every tick, shows what comes next ("Next: Bench Press, set 2, 82.5 × 8"), plus/minus 15 s, skip, beeps when it ends (and vibrates where the browser allows), survives reloads. Its length per exercise is the routine's value (default 120 s) until you adjust it with plus/minus 15: the app then remembers your length for that exercise on that phone.
 - Screen stays on while a workout is open (Safari 16.4+).
 - Plate calculator on barbell exercises: plates per side for the weight of the next set, 20/15/10 kg bar, plates 25 to 1.25 kg.

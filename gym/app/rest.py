@@ -31,6 +31,9 @@ def ha_notify(service, payload):
         return r.status
 
 
+REST_VOLUME = 0.4  # 0 to 1, volume of the critical rest-over sound
+
+
 class RestPush(BaseModel):
     user: str
     end_ms: int = Field(description="When the rest ends, Unix time in milliseconds")
@@ -50,7 +53,12 @@ async def schedule_rest_push(body: RestPush):
     if not svc or delay < 1 or delay > 900:
         return {"scheduled": False}
     payload = {"title": "Rest over", "message": body.label or "Next set",
-               "data": {"tag": "gym-rest", "push": {"sound": "default", "interruption-level": "time-sensitive"}}}
+               "data": {"tag": "gym-rest", "push": {
+                   # Critical alert: plays through silent mode and Focus and over music, at a moderate volume.
+                   # Needs "Critical Alerts" allowed for the Home Assistant app on the iPhone; without it iOS
+                   # delivers it as a normal notification.
+                   "sound": {"name": "default", "critical": 1, "volume": REST_VOLUME},
+                   "interruption-level": "critical"}}}
 
     async def fire():
         await asyncio.sleep(delay)

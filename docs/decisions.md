@@ -77,3 +77,6 @@ Exercises have one muscle. Counting secondary muscles (triceps in bench press) w
 
 ## The add-food sheet shows little by default
 With usual foods, meals, favourites and recents all open, the sheet listed 10 or more rows and repeated foods (Banana as usual and favourite). Usual (most predictive) comes first, capped at 5; recents show 5; favourites fold into one line at the bottom (Filipe: recents are used more than favourites). Each section skips foods already visible above it. Search still shows everything.
+
+## Rest-over push is a critical alert (Dec 2026)
+A time-sensitive notification plays a short sound that is easy to miss with music on, and none in silent mode. Filipe wants to know the rest is over without looking at the phone, so the push is a critical alert at 40% volume: it sounds through silent mode and Focus and over music. It only fires during a workout, so it never rings at other times. Volume is `REST_VOLUME` in `rest.py`.

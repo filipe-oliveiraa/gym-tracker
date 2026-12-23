@@ -428,7 +428,8 @@ def test_rest_push_schedules_and_cancels(tmp_path, monkeypatch):
         assert r["scheduled"] is True
         time.sleep(2.2)
         assert sent and sent[0][0] == "mobile_app_iphone_de_filipe" and sent[0][1]["message"] == "Next: Squat, set 2"
-        assert sent[0][1]["data"]["push"]["interruption-level"] == "time-sensitive"
+        assert sent[0][1]["data"]["push"]["interruption-level"] == "critical"
+        assert sent[0][1]["data"]["push"]["sound"] == {"name": "default", "critical": 1, "volume": 0.4}
         c.post("/api/rest/push", json={"user": "Filipe", "end_ms": int(time.time() * 1000) + 1500})
         assert c.delete("/api/rest/push", params={"user": "Filipe"}).json() == {"cancelled": True}
         time.sleep(2)
