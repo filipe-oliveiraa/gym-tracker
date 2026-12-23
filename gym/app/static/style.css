@@ -209,9 +209,15 @@ details summary { cursor: pointer; padding: 8px 0; }
 .sets td.rir button.set { color: var(--chalk); font-weight: 800; }
 .rir-pick { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .rir-pick .btn { padding: 0; min-height: 48px; font-size: 18px; }
-/* drop sets hang under the set they continue */
-.sets tr.drop td.n .setno { color: var(--blue-text); font-size: 18px; display: inline-flex; align-items: center; justify-content: center; }
-.sets tr.drop td.in input { font-size: 17px; }
+/* drop sets hang under the set they continue: one level down, indented, lighter and smaller (still 44 px to tap) */
+.sets tr.drop td.n .setno { color: var(--blue-text); font-size: 18px; line-height: 1; display: inline-flex; flex-direction: column;
+  align-items: flex-end; justify-content: center; width: 100%; }
+.sets tr.drop td.n .setno small { font-size: 12px; font-weight: 600; }
+.sets tr.drop td.prev, .sets tr.drop td.prev button { font-size: 12px; }
+.sets tr.drop td.in input { font-size: 16px; font-weight: 600; padding: 4px 2px; min-height: var(--tap); width: 82%; margin-left: 18%;
+  background: transparent; border: 1px solid var(--seam); }
+.sets tr.drop .plate { font-size: 15px; border-width: 1px; }
+.sets tr.drop td.rir button { font-size: 14px; }
 /* scanner: aiming box over the live camera */
 .cam-wrap { position: relative; margin-top: 12px; }
 .cam-wrap .cam { margin-top: 0; }

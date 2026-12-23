@@ -207,6 +207,8 @@ def main():
             curl.get_by_role("button", name="Drop set").click()
             expect(curl.locator("tr.drop")).to_have_count(1)
             expect(curl.locator("tr.drop [data-f='weight']")).to_have_value("10")   # 12 kg x 0.8, per dumbbell steps
+            curl.locator("tr.drop").scroll_into_view_if_needed()
+            shot("drop")
             expect(page.locator("#rest")).to_be_hidden()
             curl.locator("tr.drop [data-f='reps']").fill("6")
             curl.locator("tr.drop button.plate").click()

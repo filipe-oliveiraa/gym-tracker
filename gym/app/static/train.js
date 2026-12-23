@@ -300,7 +300,7 @@ async function viewWorkout(id) {
           ${e.last_note && !e.note ? `<div class="ex-last">Last note: ${esc(e.last_note)}</div>` : ""}
           <table class="sets${e.unilateral ? " uni" : ""}"><thead><tr><th>Set</th>${e.unilateral ? "" : "<th>Last</th>"}<th>kg</th>${e.unilateral ? "<th>Left</th><th>Right</th>" : "<th>Reps</th>"}<th>RIR</th><th><span class="sr">Done</span></th></tr></thead><tbody>
           ${e.sets.map((s, i) => { const label = s.kind === "warmup" ? "W" : s.kind === "drop" ? "↓" : String(++n); return `<tr class="${s.done ? "done" : ""}${s.kind === "warmup" ? " warm" : ""}${s.kind === "drop" ? " drop" : ""}" data-set="${s.id}">
-            <td class="n">${s.kind === "drop" ? `<span class="setno" aria-label="Drop set">↓</span>` : `<button class="setno" data-kind aria-label="Set ${label}: tap to mark as warm-up or working set">${label}</button>`}</td>
+            <td class="n">${s.kind === "drop" ? `<span class="setno" aria-label="Drop set">↳<small>drop</small></span>` : `<button class="setno" data-kind aria-label="Set ${label}: tap to mark as warm-up or working set">${label}</button>`}</td>
             ${e.unilateral ? "" : `<td class="prev">${e.previous[i] ? `<button data-copy="${i}" aria-label="Use last time">${load(e.previous[i].weight)}×${repsText(e.previous[i])}</button>` : "–"}</td>`}
             <td class="in"><input type="text" inputmode="decimal" data-f="weight" value="${s.weight ? num(s.weight) : ""}" placeholder="0" aria-label="Weight, set ${i + 1}"></td>
             <td class="in"><input type="text" inputmode="numeric" pattern="[0-9]*" data-f="reps" value="${s.reps || ""}" placeholder="0" aria-label="${e.unilateral ? "Left reps" : "Reps"}, set ${i + 1}"></td>
@@ -430,7 +430,7 @@ async function viewWorkout(id) {
           const dropNext = n && n.e === e && n.s.kind === "drop" && n.i === idx + 1;
           if (dropNext) { Rest.stop(); toast(`Drop: ${load(n.s.weight)} kg to failure`); }
           else if (sameRound) { Rest.stop(); toast(`Now ${n.e.name}`); }
-          else Rest.start(Rest.forEx(e.exercise_id, e.rest_s), e.exercise_id, nextLabel(n, e));
+          else Rest.start(Rest.forEx(e.exercise_id, e.rest_s), e.exercise_id, nextLabel(n, e), e.rest_s);
           if (!n) $("[data-finish]")?.classList.add("pulse");
           // Bring the next set into view when it is in another exercise or off screen
           const row = n && view.querySelector(`tr[data-set="${n.s.id}"]`);
