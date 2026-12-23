@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.0
+### Features
+- Tabs keep their page and scroll, Train returns to an open workout; clearer rest notifications
+
 ## 0.29.0
 ### Features
 - Rest bar with a drag slider and -30, -15, +15, +30 buttons
