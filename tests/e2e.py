@@ -433,7 +433,7 @@ def main():
             expect(page.locator("#view")).to_contain_text("Chest")
             shot("muscles")
             # Accessibility floor on the main screens: nothing under 24 px, readable contrast, no sideways scroll
-            for route_ in ("#/", "#/train", "#/food", "#/foodweek", "#/weight", "#/progress", "#/progress/muscles",
+            for route_ in ("#/", "#/train", "#/food", "#/foodweek", "#/weight", "#/progress", "#/progress/history",
                            "#/progress/exercises", "#/routines", "#/me"):
                 page.goto(base + route_)
                 page.wait_for_timeout(400)

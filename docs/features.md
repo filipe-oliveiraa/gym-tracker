@@ -11,7 +11,7 @@ Five tabs at the bottom:
 - **Home**: a summary of today. The next workout of the rotation (the routine after the last one done, Push > Pull > Legs > ...) with one big Start button, or "Continue" while one is open. After a workout the next routine stays there, under what was done today. Food today as one calories bar plus protein, carbs and fat in a row. This week and recent records.
 - **Train**: where training happens. The next routine of the rotation is one big Start button; the other routines are one line each (tap the name to see the exercises) with their own Start. Or an empty workout. ‹ › moves through days, like Food (not into the future): every day shows what was done ("Rest day" when nothing), and a past day lets you add a workout you forgot to log (routine or empty; it is dated that day at 18:00 and saved with 75 minutes, also when you add it after midnight). "Edit routines" opens the routines manager: reorder them (the order is the rotation), open one to edit it. In the editor each exercise is one line (sets, RIR plan, rest) that opens to change it.
 - **Food**: the food log (below).
-- **Progress**: History and Exercises (records, charts, how weight is logged, machines).
+- **Progress**: opens on Muscles (working sets per muscle this week), then Exercises (records, charts, how weight is logged, machines) and History (past workouts, to look back or fix one).
 - **Me**: switch person, goals, routines, exports, API docs.
 
 ## People

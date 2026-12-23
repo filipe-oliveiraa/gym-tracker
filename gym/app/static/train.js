@@ -187,9 +187,9 @@ function cardioSheet(day, plan) {
 // Progress: History and Exercises under one tab
 function progressSeg(on) {
   return `<div class="seg" role="tablist" style="margin-bottom:14px">
-    <a role="tab" href="#/progress" class="${on === "history" ? "on" : ""}" aria-selected="${on === "history"}">History</a>
-    <a role="tab" href="#/progress/muscles" class="${on === "muscles" ? "on" : ""}" aria-selected="${on === "muscles"}">Muscles</a>
-    <a role="tab" href="#/progress/exercises" class="${on === "exercises" ? "on" : ""}" aria-selected="${on === "exercises"}">Exercises</a></div>
+    <a role="tab" href="#/progress" class="${on === "muscles" ? "on" : ""}" aria-selected="${on === "muscles"}">Muscles</a>
+    <a role="tab" href="#/progress/exercises" class="${on === "exercises" ? "on" : ""}" aria-selected="${on === "exercises"}">Exercises</a>
+    <a role="tab" href="#/progress/history" class="${on === "history" ? "on" : ""}" aria-selected="${on === "history"}">History</a></div>
 `;
 }
 
@@ -589,7 +589,7 @@ async function viewWorkout(id) {
         if (!confirm(live ? "Discard this workout? Nothing will be saved." : "Delete this workout and its sets?")) return;
         await api(`workouts/${id}`, { method: "DELETE" });
         Rest.stop(); clearInterval(clockTimer); Wake.wanted = false; Wake.off();
-        location.hash = live ? "#/train" : "#/progress";
+        location.hash = live ? "#/train" : "#/progress/history";
       }
     } catch (e) { fail(e); }
   };
