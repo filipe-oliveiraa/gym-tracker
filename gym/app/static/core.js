@@ -279,10 +279,26 @@ const Rest = {
     $("#rest-fill").style.transform = `scaleX(${Math.max(0, left / this.total)})`;
     $("#rest-left").textContent = left <= 0 ? "Go" : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
     $("#rest-next").textContent = this.label;
+    const r = $("#rest-range");
+    if (!this.dragging) { r.max = Math.max(300, Math.ceil(this.total / 30) * 30); r.value = Math.max(0, left); }
     if (left <= 0 && !this.buzzed) { this.buzzed = true; Beep.play(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
   },
 };
 setInterval(() => Rest.tick(), 250);
+// Drag the bar to set the time left directly (this rest only, like the buttons)
+{
+  const r = $("#rest-range");
+  const set = () => {
+    const v = Number(r.value);
+    Rest.end = Date.now() + v * 1000; Rest.total = Math.max(15, v); Rest.buzzed = false; Rest.save(); Rest.tick();
+  };
+  r.addEventListener("pointerdown", () => { Rest.dragging = true; });
+  r.addEventListener("input", () => { Rest.dragging = true; set(); });
+  const end = () => { if (!Rest.dragging) return; Rest.dragging = false; if (Number(r.value) <= 0) Rest.stop(); else set(); };
+  r.addEventListener("change", end);
+  r.addEventListener("pointerup", end);
+  r.addEventListener("pointercancel", end);
+}
 $("#rest").onclick = (ev) => {
   const v = ev.target.closest("button")?.dataset.rest;
   if (v === "skip") Rest.stop(); else if (v) Rest.add(Number(v));

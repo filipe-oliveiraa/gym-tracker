@@ -127,6 +127,9 @@ def main():
             expect(page.locator("#rest-next")).to_contain_text("Next: set 2, 62.5 × 5")   # same exercise: no name, so it fits
             expect(page.locator("tr.done")).to_have_count(1)
             page.locator("#rest").get_by_role("button", name="15 seconds more").click()
+            page.locator("#rest-range").fill("60")                              # drag the bar: 1:00 left
+            expect(page.locator("#rest-left")).to_have_text(re.compile(r"^(1:00|0:59)$"))
+            shot("rest-bar")
             assert page.evaluate("localStorage.getItem('gym.rest.1')") is None   # +15 changes this rest only
 
             page.get_by_role("button", name="Plates").click()

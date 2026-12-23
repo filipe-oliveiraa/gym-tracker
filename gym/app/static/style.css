@@ -16,7 +16,7 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--iron); color: var(--chalk); font: 17px/1.4 var(--font);
   -webkit-text-size-adjust: 100%; font-variant-numeric: tabular-nums; }
-main { padding: calc(var(--safe-t) + 20px) 18px calc(var(--safe-b) + 170px); max-width: 620px; margin: 0 auto; }
+main { padding: calc(var(--safe-t) + 20px) 18px calc(var(--safe-b) + 270px); max-width: 620px; margin: 0 auto; }
 h1 { font-size: 34px; line-height: 1.1; font-weight: 800; letter-spacing: -0.01em; margin: 0 0 18px; }
 h2 { font-size: 20px; font-weight: 700; margin: 32px 0 10px; }
 p { margin: 0 0 12px; }
@@ -100,9 +100,14 @@ tr.done .plate { background: var(--green); border-color: var(--green); color: #f
 .rest { position: fixed; left: 12px; right: 12px; bottom: calc(var(--safe-b) + 66px); max-width: 596px; margin: 0 auto;
   background: var(--steel); border-radius: 16px; overflow: hidden; z-index: 20; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
 .rest-fill { position: absolute; inset: 0; background: var(--blue); transform-origin: left; }
-.rest-inner { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px; }
-.rest-time { flex: 1; min-width: 0; text-align: center; font-size: 34px; font-weight: 800; color: #fff; line-height: 1; }
-.rest-btn { background: rgba(0, 0, 0, .25); color: #fff; min-width: 52px; padding: 10px 8px; flex: none; }
+.rest-inner { position: relative; padding: 8px 8px 8px; }
+.rest-time { text-align: center; font-size: 34px; font-weight: 800; color: #fff; line-height: 1; padding: 2px 0 8px; }
+.rest-btns { display: flex; gap: 6px; }
+.rest-range { display: block; width: 100%; height: var(--tap); margin: 0 0 6px; background: transparent; accent-color: #fff; touch-action: none; }
+.rest-range::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .35); }
+.rest-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 28px; height: 28px; border-radius: 50%;
+  background: #fff; margin-top: -11px; box-shadow: 0 1px 4px rgba(0, 0, 0, .4); }
+.rest-btn { background: rgba(0, 0, 0, .25); color: #fff; flex: 1; min-width: 0; min-height: var(--tap); padding: 8px 2px; font-weight: 700; }
 .rest.over .rest-fill { background: var(--green); transform: none !important; }
 
 /* tabs */
