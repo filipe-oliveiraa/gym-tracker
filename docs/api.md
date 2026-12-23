@@ -9,7 +9,7 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | Format | JSON in and out, except `/api/export.csv` |
 | Times | ISO 8601. Stored and returned in UTC. Input without a timezone is read as the Pi's local time (Europe/Lisbon) |
 | Units | kg, as the exercise's `weight_mode` says (`total`, or `each` = per dumbbell/side). `weight: 0` means bodyweight. Unilateral exercises (`unilateral: 1`) use `reps` for the left side and `reps_r` for the right |
-| Versioning | `info.version` in the schema (now 2.0.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
+| Versioning | `info.version` in the schema (now 2.1.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
 | Rate limits, pagination | None, except `limit`/`offset` on `GET /api/workouts` |
 
 ## Errors
@@ -43,7 +43,9 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 | `POST /api/sets` `{"workout_id", "exercise_id", "drop_after"?}` | Adds a set copied from the last one; with `drop_after` (a set id) adds a drop set right after that set and its existing drops, about 20% lighter, target RIR 0 |
 | `PATCH /api/sets/{id}` `{"weight"?, "reps"?, "reps_r"?, "kind"?, "rir"?, "target_rir"?, "done"?}` (`kind`: `normal`, `warmup` or `drop`; warm-ups and drops never count for records, warm-ups not for volume; `rir`/`target_rir` 0 to 10, -1 clears; ticking without `rir` records the target) | Updates a set. Idempotent (the app re-sends it after a dropped connection). Returns `{"set", "prs"}` where `prs` lists records beaten: `weight`, `e1rm`, `reps` |
 | `DELETE /api/sets/{id}` | Deletes a set |
-| `POST /api/rest/push` `{"user", "end_ms", "label"}` / `DELETE /api/rest/push?user=` | Schedule or cancel the HA push for the end of a rest (one per person; `scheduled: false` without a notify service in the add-on options) |
+| `POST /api/rest/push` `{"user", "end_ms", "label"}` / `DELETE /api/rest/push?user=` | Schedule or cancel the HA push for the end of a rest (one per person; `scheduled: false` without a notify service in the add-on options). While the open workout has a set left, the push has a "Done ✓" button |
+| `POST /api/rest/done` `{"user"}` | Ticks the next set of the open workout with its pre-filled values (RIR = target), as the notification's "Done ✓" button does. Returns `ticked`, `label` (next set), `rest_s`, `status` (`rest`, `now`, `finished`, `no_workout`). With a notify service it confirms quietly and schedules the next rest-over push. Each call ticks one more set |
+| `GET /api/rest/state?user=` | `{"end_ms", "label"}` of a rest started from the button (`end_ms` 0 when none or over); the app picks it up when opened |
 
 ### Exercises
 | Method and path | Does |

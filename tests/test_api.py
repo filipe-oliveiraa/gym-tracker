@@ -410,6 +410,106 @@ def test_offline_barcode_is_a_clear_error(client, off):
 
 # ---------- rest push and exports ----------
 
+def test_done_button_ticks_sets_from_the_lock_screen(tmp_path, monkeypatch):
+    import asyncio
+    import time
+
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("GYM_USERS", "Filipe,Sofia")
+    monkeypatch.setenv("GYM_NOTIFY", "Filipe=notify.mobile_app_iphone_de_filipe")
+    main = fresh_app()
+    from app import rest
+    sent = []
+    monkeypatch.setattr(rest, "ha_notify", lambda svc, payload: sent.append(payload))
+    with TestClient(main.app) as c:
+        exs = {e["name"]: e["id"] for e in c.get("/api/exercises").json()}
+        bench, squat = exs["Bench Press"], exs["Squat"]
+        assert c.post("/api/rest/done", json={"user": "Filipe"}).json()["status"] == "no_workout"
+        r = c.post("/api/routines", json={"user": "Filipe", "name": "Push", "items": [
+            {"exercise_id": bench, "sets": 2, "reps": 8, "rest_s": 1, "rir_plan": "2"},
+            {"exercise_id": squat, "sets": 1, "reps": 5, "rest_s": 1}]}).json()
+        w = c.post("/api/workouts", json={"user": "Filipe", "routine_id": r["id"]}).json()
+        sid = w["exercises"][0]["sets"][0]["id"]
+        c.patch(f"/api/sets/{sid}", json={"weight": 80})
+        c.patch(f"/api/sets/{w['exercises'][0]['sets'][1]['id']}", json={"weight": 80})
+        # The rest-over push the app schedules carries the button while sets are left
+        c.post("/api/rest/push", json={"user": "Filipe", "end_ms": int(time.time() * 1000) + 1200, "label": "Next"})
+        time.sleep(1.6)
+        assert sent[-1]["data"]["actions"][0]["action"] == "GYM_DONE:Filipe"
+        assert sent[-1]["data"]["actions"][0]["activationMode"] == "background"
+        # Done: set 1 ticked with its values and RIR = target, quiet confirmation, button push after the rest
+        d = c.post("/api/rest/done", json={"user": "Filipe"}).json()
+        assert d["status"] == "rest" and d["rest_s"] == 1 and d["ticked"]["id"] == sid
+        assert d["label"] == "set 2, 80 kg × 8, RIR 2"
+        st = c.get("/api/rest/state", params={"user": "Filipe"}).json()
+        assert st["end_ms"] > time.time() * 1000 and st["label"] == "Next: set 2, 80 kg × 8, RIR 2"
+        s1 = c.get(f"/api/workouts/{w['id']}").json()["exercises"][0]["sets"][0]
+        assert s1["done"] == 1 and s1["rir"] == 2 and s1["weight"] == 80
+        assert sent[-1]["title"].startswith("✓ Bench Press, set 1")
+        assert sent[-1]["data"]["push"] == {"interruption-level": "passive"}
+        assert "actions" not in sent[-1]["data"]
+        time.sleep(1.5)
+        assert sent[-1]["title"] == "Rest over" and sent[-1]["message"] == "Next: set 2, 80 kg × 8, RIR 2"
+        assert sent[-1]["data"]["actions"] and sent[-1]["data"]["push"]["interruption-level"] == "critical"
+        assert c.get("/api/rest/state", params={"user": "Filipe"}).json()["end_ms"] == 0
+        # The HA event path: same thing; other buttons and unknown people are ignored
+        assert asyncio.run(rest.handle_event({"action": "SOMETHING_ELSE"})) is None
+        assert asyncio.run(rest.handle_event({"action": "GYM_DONE:Mallory"})) is None
+        d = c.post("/api/rest/done", json={"user": "Filipe"}).json()
+        assert d["label"] == "Squat, set 1, 0 kg × 5"
+        d = c.post("/api/rest/done", json={"user": "Filipe"}).json()
+        assert d["status"] == "finished" and d["ticked"]["exercise"] == "Squat"
+        assert "open the app to finish" in sent[-1]["message"] and "actions" not in sent[-1]["data"]
+        assert c.post("/api/rest/done", json={"user": "Filipe"}).json()["status"] == "finished"   # nothing left
+        assert c.post("/api/rest/done", json={"user": "Mallory"}).status_code == 400
+        # Without a notify service it still ticks, it just sends nothing
+        n = len(sent)
+        w2 = c.post("/api/workouts", json={"user": "Sofia", "routine_id": None}).json()
+        c.post(f"/api/workouts/{w2['id']}/exercises", json={"exercise_id": bench})
+        assert c.post("/api/rest/done", json={"user": "Sofia"}).json()["status"] == "finished"
+        assert len(sent) == n
+
+
+def test_listener_speaks_the_ha_websocket_protocol(tmp_path, monkeypatch):
+    """A fake HA: the listener authenticates, subscribes to button events and hands them to handle_event."""
+    import asyncio
+    import json as _json
+
+    import websockets
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SUPERVISOR_TOKEN", "t0k")
+    fresh_app()
+    from app import rest
+    got, seen = [], []
+
+    async def handle(data):
+        got.append(data)
+    monkeypatch.setattr(rest, "handle_event", handle)
+
+    async def fake_ha(ws):
+        await ws.send(_json.dumps({"type": "auth_required"}))
+        seen.append(_json.loads(await ws.recv()))
+        await ws.send(_json.dumps({"type": "auth_ok"}))
+        seen.append(_json.loads(await ws.recv()))
+        await ws.send(_json.dumps({"id": 1, "type": "event", "event": {"data": {"action": "GYM_DONE:Filipe"}}}))
+        await asyncio.sleep(0.5)
+
+    async def run():
+        async with websockets.serve(fake_ha, "127.0.0.1", 0) as srv:
+            monkeypatch.setattr(rest, "HA_WS", f"ws://127.0.0.1:{srv.sockets[0].getsockname()[1]}")
+            task = asyncio.create_task(rest.listen_actions())
+            for _ in range(50):
+                if got:
+                    break
+                await asyncio.sleep(0.05)
+            task.cancel()
+    asyncio.run(run())
+    assert seen[0] == {"type": "auth", "access_token": "t0k"}
+    assert seen[1]["type"] == "subscribe_events" and seen[1]["event_type"] == "mobile_app_notification_action"
+    assert got == [{"action": "GYM_DONE:Filipe"}]
+
+
 def test_rest_push_schedules_and_cancels(tmp_path, monkeypatch):
     import time
 

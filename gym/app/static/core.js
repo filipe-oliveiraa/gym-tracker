@@ -225,6 +225,24 @@ const Push = {
   },
 };
 document.addEventListener("visibilitychange", () => (document.hidden ? Push.schedule() : Push.cancel()));
+// Sets ticked with the notification's "Done ✓" button while the app was in the background: coming back reloads
+// the workout and picks up the rest that the Pi started (S.wDone is how many sets the open workout view had done).
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || !S.user || S.wDone == null || !location.hash.startsWith("#/workout")) return;
+  if (document.activeElement?.matches("input, textarea") || Outbox.size()) return;
+  try {
+    const a = await api(`workouts/active?user=${encodeURIComponent(S.user)}`);
+    const done = a ? a.exercises.reduce((t, e) => t + e.sets.filter((x) => x.done).length, 0) : -1;
+    if (done === S.wDone) return;
+    const st = await api(`rest/state?user=${encodeURIComponent(S.user)}`);
+    await route();
+    if (st.end_ms > Date.now()) {
+      Rest.label = st.label; Rest.end = st.end_ms; Rest.total = Math.max(Rest.total, Math.round((st.end_ms - Date.now()) / 1000));
+      Rest.buzzed = false; Rest.save(); Rest.tick();
+    }
+    document.querySelector("tr.next")?.scrollIntoView({ block: "center" });
+  } catch { /* offline: the view stays as it was */ }
+});
 window.addEventListener("pagehide", () => Push.schedule());
 
 const Rest = {

@@ -7,6 +7,8 @@
 - Supersets: group two exercises and alternate, with one rest timer.
 - Edit or archive exercises (rename, change muscle, hide unused seeds).
 
+- Lock-screen "Failed" button next to "Done ✓" (ticks with fewer reps and RIR 0).
+
 ## Later
 - Replace an exercise inside a workout (machine taken, do a similar one).
 - Nutrition: bulk import of food history; weekly averages; INSA food composition table as generic foods (check reuse terms); recipe portions counted in servings instead of grams; copy a recipe from the other person.

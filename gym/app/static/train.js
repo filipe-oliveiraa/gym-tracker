@@ -335,6 +335,7 @@ async function viewWorkout(id) {
     return null;
   };
   const markNext = () => {
+    S.wDone = live ? w.exercises.reduce((t, e) => t + e.sets.filter((x) => x.done).length, 0) : null;
     view.querySelectorAll("tr.next").forEach((r) => r.classList.remove("next"));
     const n = live && nextSet();
     if (n) view.querySelector(`tr[data-set="${n.s.id}"]`)?.classList.add("next");

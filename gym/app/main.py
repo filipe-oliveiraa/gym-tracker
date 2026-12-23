@@ -3,6 +3,8 @@
 Modules: core (database and shared helpers), training (prefill, progression, records), and the routers exercises,
 routines, workouts, progress, data, nutrition, cardio, rest and system. See docs/architecture.md.
 """
+import asyncio
+import contextlib
 import json
 import os
 
@@ -13,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import body, cardio, data, db, exercises, nutrition, progress, rest, routines, system, workouts
-from .core import API_VERSION, STATIC, VERSION
+from .core import API_VERSION, STATIC, VERSION, notify_service, users
 
 TAGS = [
     {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
@@ -30,7 +32,19 @@ TAGS = [
 ]
 
 
+@contextlib.asynccontextmanager
+async def lifespan(_app):
+    # Notification buttons ("Done ✓" on the rest-over push) arrive as HA events; only as an add-on with a notify service
+    task = None
+    if os.environ.get("SUPERVISOR_TOKEN") and any(notify_service(u) for u in users()):
+        task = asyncio.create_task(rest.listen_actions())
+    yield
+    if task:
+        task.cancel()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Gym Tracker API",
     version=API_VERSION,
     description="Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet "

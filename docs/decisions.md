@@ -80,3 +80,6 @@ With usual foods, meals, favourites and recents all open, the sheet listed 10 or
 
 ## Rest-over push is a critical alert (Dec 2026)
 A time-sensitive notification plays a short sound that is easy to miss with music on, and none in silent mode. Filipe wants to know the rest is over without looking at the phone, so the push is a critical alert at 40% volume: it sounds through silent mode and Focus and over music. It only fires during a workout, so it never rings at other times. Volume is `REST_VOLUME` in `rest.py`.
+
+## Ticking sets from the lock screen (Dec 2026)
+Filipe wants to log sets without unlocking the phone. The rest-over push gets a "Done ✓" action; the add-on itself listens to HA's `mobile_app_notification_action` events over the Supervisor websocket and ticks the next set. Chosen over an HA automation plus `rest_command` because that would add a new top-level integration (needs an HA restart) and split the feature across two repos. The button uses the pre-filled values only; a "Failed" button (fewer reps, RIR 0) is a possible follow-up. Siri and Back Tap were considered: Siri via HomeKit would need a switch per person and odd phrasing; Back Tap needs the phone unlocked.

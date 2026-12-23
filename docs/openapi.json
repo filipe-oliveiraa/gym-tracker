@@ -259,6 +259,58 @@
         "title": "CopyIn",
         "type": "object"
       },
+      "DoneIn": {
+        "properties": {
+          "user": {
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user"
+        ],
+        "title": "DoneIn",
+        "type": "object"
+      },
+      "DoneOut": {
+        "properties": {
+          "label": {
+            "description": "What comes next",
+            "title": "Label",
+            "type": "string"
+          },
+          "rest_s": {
+            "default": 0,
+            "description": "Rest before the next set; 0 when it follows straight away or nothing is left",
+            "title": "Rest S",
+            "type": "integer"
+          },
+          "status": {
+            "description": "`rest`, `now` (drop set or superset partner next), `finished` (all done) or `no_workout`",
+            "title": "Status",
+            "type": "string"
+          },
+          "ticked": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The set ticked (id, exercise, weight, reps), or null",
+            "title": "Ticked"
+          }
+        },
+        "required": [
+          "label",
+          "status"
+        ],
+        "title": "DoneOut",
+        "type": "object"
+      },
       "EntryIn": {
         "properties": {
           "day": {
@@ -1891,6 +1943,23 @@
         "title": "RestPush",
         "type": "object"
       },
+      "RestState": {
+        "properties": {
+          "end_ms": {
+            "default": 0,
+            "description": "When the rest started from the notification ends (0: none)",
+            "title": "End Ms",
+            "type": "integer"
+          },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "title": "RestState",
+        "type": "object"
+      },
       "RoutineIn": {
         "properties": {
           "items": {
@@ -2382,7 +2451,7 @@
   "info": {
     "description": "Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
     "title": "Gym Tracker API",
-    "version": "2.0.0"
+    "version": "2.1.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4511,6 +4580,48 @@
         ]
       }
     },
+    "/api/rest/done": {
+      "post": {
+        "description": "Ticks the next set of the open workout with its pre-filled values (RIR = target), like a tap in the app.\nWith a notify service it also confirms quietly and schedules the next rest-over push with the button.\nSafe to repeat only in the sense that each call ticks one more set: call it once per set done.",
+        "operationId": "done_next_api_rest_done_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DoneIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoneOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tick the next set (the notification's Done button)",
+        "tags": [
+          "Workouts"
+        ]
+      }
+    },
     "/api/rest/push": {
       "delete": {
         "operationId": "cancel_rest_push_api_rest_push_delete",
@@ -4551,7 +4662,7 @@
         ]
       },
       "post": {
-        "description": "Replaces any pending rest push for this person. Ignored (`scheduled: false`) without a notify service.",
+        "description": "Replaces any pending rest push for this person. Ignored (`scheduled: false`) without a notify service.\nWhile the open workout has a set left, the push carries a \"Done \u2713\" button (see `POST /api/rest/done`).",
         "operationId": "schedule_rest_push_api_rest_push_post",
         "requestBody": {
           "content": {
@@ -4584,6 +4695,49 @@
           }
         },
         "summary": "Push when the rest ends",
+        "tags": [
+          "Workouts"
+        ]
+      }
+    },
+    "/api/rest/state": {
+      "get": {
+        "description": "Lets the app pick up the rest timer when it is opened after sets were ticked from the lock screen.",
+        "operationId": "rest_state_api_rest_state_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "title": "User",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The rest started from the notification button",
         "tags": [
           "Workouts"
         ]

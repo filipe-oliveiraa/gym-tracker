@@ -181,3 +181,41 @@ def records_for(weight, reps, history):
     if e1rm(weight, reps) > max(e1rm(h["weight"], eff_reps(h)) for h in loaded):
         out.append("e1rm")
     return out
+
+
+def next_set(w):
+    """The set to do next in a workout, in the same order the app marks it (supersets go round by round).
+    Returns {"e": exercise, "s": set, "i": index} or None when every set is done."""
+    exs = w["exercises"]
+    k = 0
+    while k < len(exs):
+        g = exs[k]["superset"]
+        if not g:
+            for i, s in enumerate(exs[k]["sets"]):
+                if not s["done"]:
+                    return {"e": exs[k], "s": s, "i": i}
+            k += 1
+            continue
+        group = []
+        while k < len(exs) and exs[k]["superset"] == g:
+            group.append(exs[k])
+            k += 1
+        for i in range(max(len(e["sets"]) for e in group)):
+            for e in group:
+                if i < len(e["sets"]) and not e["sets"][i]["done"]:
+                    return {"e": e, "s": e["sets"][i], "i": i}
+    return None
+
+
+def set_label(n, cur=None):
+    """What the app shows for the next set: "Bench Press, set 2, 80 kg × 8, RIR 2" (no name for the same exercise)."""
+    if not n:
+        return "All sets done: open the app to finish"
+    e, s = n["e"], n["s"]
+    what = {"warmup": "warm-up", "drop": "drop set"}.get(s["kind"]) or \
+        f"set {sum(1 for x in e['sets'][:n['i'] + 1] if x['kind'] == 'normal')}"
+    w = f"{s['weight']:g} kg{' each' if e.get('weight_mode') == 'each' else ''}"
+    reps = f"{s['reps']}/{s['reps_r']}" if e.get("unilateral") and s.get("reps_r") is not None else f"{s['reps']}"
+    rir = f", RIR {s['target_rir']}" if s.get("target_rir") is not None else ""
+    name = "" if cur is not None and e["exercise_id"] == cur["exercise_id"] else f"{e['name']}, "
+    return f"{name}{what}, {w} × {reps}{rir}"
