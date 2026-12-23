@@ -430,7 +430,7 @@ async function viewWorkout(id) {
           const dropNext = n && n.e === e && n.s.kind === "drop" && n.i === idx + 1;
           if (dropNext) { Rest.stop(); toast(`Drop: ${load(n.s.weight)} kg to failure`); }
           else if (sameRound) { Rest.stop(); toast(`Now ${n.e.name}`); }
-          else Rest.start(Rest.forEx(e.exercise_id, e.rest_s), e.exercise_id, nextLabel(n, e), e.rest_s);
+          else Rest.start(Rest.forEx(e.exercise_id, e.rest_s), e.exercise_id, nextLabel(n, e));
           if (!n) $("[data-finish]")?.classList.add("pulse");
           // Bring the next set into view when it is in another exercise or off screen
           const row = n && view.querySelector(`tr[data-set="${n.s.id}"]`);

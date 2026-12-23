@@ -127,8 +127,7 @@ def main():
             expect(page.locator("#rest-next")).to_contain_text("Next: set 2, 62.5 × 5")   # same exercise: no name, so it fits
             expect(page.locator("tr.done")).to_have_count(1)
             page.locator("#rest").get_by_role("button", name="15 seconds more").click()
-            saved = page.evaluate("JSON.parse(localStorage.getItem('gym.rest.1'))")
-            assert saved == {"s": 135, "base": 120}, saved   # remembered for this exercise, with the routine value it adjusts
+            assert page.evaluate("localStorage.getItem('gym.rest.1')") is None   # +15 changes this rest only
 
             page.get_by_role("button", name="Plates").click()
             expect(page.locator(".sheet")).to_contain_text("20 + 1.25 kg per side")

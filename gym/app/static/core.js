@@ -254,28 +254,19 @@ const Rest = {
     localStorage.setItem("gym.restEnd", this.end); localStorage.setItem("gym.restTotal", this.total);
     localStorage.setItem("gym.restEx", this.ex || ""); localStorage.setItem("gym.restLabel", this.label);
   },
-  // Rest length per exercise: what you last adjusted it to (−15/+15) wins over the routine's value, but only while
-  // the routine still says what it said then. Change the rest in the routine and the new value applies again.
-  // (Old plain-number entries, saved before this rule, are ignored.)
-  forEx(exId, fallback) {
-    const base = fallback || 120;
-    try {
-      const o = JSON.parse(localStorage.getItem(`gym.rest.${exId}`));
-      if (o && typeof o === "object" && o.base === base && o.s > 0) return o.s;
-    } catch { /* nothing saved */ }
-    return base;
-  },
-  start(seconds, exId, label, base) {
+  // Rest length per exercise comes from the routine (Routines > exercise > Rest). −15/+15 change only the rest
+  // that is running, never the next ones.
+  forEx(exId, fallback) { return fallback || 120; },
+  start(seconds, exId, label) {
     if (!seconds) return;
-    this.ex = exId; this.label = label || ""; this.base = base || 120;
+    this.ex = exId; this.label = label || "";
     this.total = seconds; this.end = Date.now() + seconds * 1000; this.buzzed = false; this.save(); this.tick();
   },
   add(s) {
     const left = Math.max(0, this.end - Date.now()) / 1000 + s;
     if (left <= 0) return this.stop();
     this.end = Date.now() + left * 1000; this.buzzed = false;
-    this.total = Math.max(15, this.total + s);  // the planned rest, remembered for this exercise
-    if (this.ex) localStorage.setItem(`gym.rest.${this.ex}`, JSON.stringify({ s: this.total, base: this.base || 120 }));
+    this.total = Math.max(15, this.total + s);  // this rest only
     this.save(); this.tick();
   },
   stop() { this.end = 0; localStorage.removeItem("gym.restEnd"); Push.cancel(); this.tick(); },

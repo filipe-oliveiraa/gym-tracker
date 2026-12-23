@@ -83,3 +83,6 @@ A time-sensitive notification plays a short sound that is easy to miss with musi
 
 ## Ticking sets from the lock screen (Dec 2026)
 Filipe wants to log sets without unlocking the phone. The rest-over push gets a "Done ✓" action; the add-on itself listens to HA's `mobile_app_notification_action` events over the Supervisor websocket and ticks the next set. Chosen over an HA automation plus `rest_command` because that would add a new top-level integration (needs an HA restart) and split the feature across two repos. The button uses the pre-filled values only; a "Failed" button (fewer reps, RIR 0) is a possible follow-up. Siri and Back Tap were considered: Siri via HomeKit would need a switch per person and odd phrasing; Back Tap needs the phone unlocked.
+
+## Rest +15/−15 is one-off (Dec 2026)
+The app used to remember a +15/−15 adjustment per exercise on the phone, which silently overrode the routine (Filipe saw 2:00 after setting 1:30 in the routines). Filipe expects +15/−15 to change only the running rest. The default lives in one place: the routine's rest per exercise.
