@@ -1,5 +1,5 @@
 name: Gym Tracker
-version: "0.30.0"
+version: "0.31.0"
 slug: gym_tracker
 description: Log sets, track records and run routines. Local, no cloud.
 url: https://github.com/filipe-oliveiraa/gym-tracker

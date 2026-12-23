@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.0
+### Features
+- Progress opens on Muscles; History moves last
+
 ## 0.30.0
 ### Features
 - Tabs keep their page and scroll, Train returns to an open workout; clearer rest notifications
