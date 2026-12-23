@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.0
+### Features
+- Rest-over push is a critical alert that sounds over music and in silent mode
+
 ## 0.26.0
 ### Features
 - Favourites move below recent in the add-food list
