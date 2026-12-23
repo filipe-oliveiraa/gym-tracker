@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.2
+### Fixes
+- Rest +15/-15 changes only the running rest; the routine sets the default
+
 ## 0.28.1
 ### Fixes
 - Drop sets show as an indented sub-row, and a changed routine rest applies again over old phone adjustments
