@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.32.0
+### Features
+- Progress overview with exercises going up and stalled, and a one-line week
+
 ## 0.31.0
 ### Features
 - Progress opens on Muscles; History moves last
