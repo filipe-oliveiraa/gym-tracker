@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.0
+### Features
+- Swap an exercise in two taps when a machine is taken, same-muscle alternatives first
+- Holds counted in seconds with a countdown, and a streak of complete weeks
+- This week's checklist of the active plan replaces the rotation; routines can belong to plans (breaking)
+
 ## 0.32.0
 ### Features
 - Progress overview with exercises going up and stalled, and a one-line week
