@@ -208,6 +208,50 @@ def patch_workout_exercise(wid: int, exercise_id: int, body: WorkoutExercisePatc
     return workout_full(wid)
 
 
+class ReplaceIn(BaseModel):
+    exercise_id: int = Field(description="The exercise to do instead")
+
+
+@router.post("/api/workouts/{wid}/exercises/{exercise_id}/replace", tags=["Workouts"],
+             summary="Swap an exercise (machine taken)")
+def replace_exercise(wid: int, exercise_id: int, body: ReplaceIn):
+    """Puts another exercise in this one's place. Sets not ticked yet move to the new exercise, prefilled from its
+    own last session and keeping their targets (reps, RIR); ticked sets stay with the original, which then stays
+    just above. Each exercise keeps its own history."""
+    w = workout_full(wid)
+    old = next((e for e in w["exercises"] if e["exercise_id"] == exercise_id), None)
+    if not old:
+        raise HTTPException(404, "Exercise not in workout")
+    if any(e["exercise_id"] == body.exercise_id for e in w["exercises"]):
+        raise HTTPException(409, "That exercise is already in this workout")
+    new = q1("SELECT id, unilateral FROM exercises WHERE id = ?", (body.exercise_id,))
+    if not new:
+        raise HTTPException(404, "Unknown exercise")
+    pos = q1("SELECT position FROM workout_exercises WHERE workout_id = ? AND exercise_id = ?", (wid, exercise_id))["position"]
+    todo = [s for s in old["sets"] if not s["done"]]
+    keep_old = any(s["done"] for s in old["sets"])
+    with _lock:
+        if keep_old:
+            ex("UPDATE workout_exercises SET position = position + 1 WHERE workout_id = ? AND position > ?", (wid, pos))
+        variant = default_variant(w["user"], body.exercise_id, wid)
+        ex("""INSERT INTO workout_exercises(workout_id, exercise_id, position, rest_s, variant, rep_min, rep_max, superset)
+              VALUES (?,?,?,?,?,?,?,?)""", (wid, body.exercise_id, pos + 1 if keep_old else pos, old["rest_s"], variant,
+                                            old["rep_min"], old["rep_max"], None if keep_old else old["superset"]))
+        prev = last_session(w["user"], body.exercise_id, wid, variant or None)
+        normal = [p for p in prev if p.get("kind", "normal") == "normal"] or prev
+        for i, s in enumerate(todo or [{"reps": old["rep_max"] or 10, "target_rir": None, "kind": "normal"}]):
+            p = normal[min(i, len(normal) - 1)] if normal else None
+            weight = p["weight"] if p else 0
+            reps = s["reps"] if s["kind"] != "normal" or not p or old["rep_max"] else p["reps"]
+            right = reps if new["unilateral"] else None
+            ex("""INSERT INTO sets(workout_id, exercise_id, position, weight, reps, reps_r, kind, target_rir)
+                  VALUES (?,?,?,?,?,?,?,?)""", (wid, body.exercise_id, i, weight, reps, right, s["kind"], s["target_rir"]))
+        ex("DELETE FROM sets WHERE workout_id = ? AND exercise_id = ? AND done = 0", (wid, exercise_id))
+        if not keep_old:
+            ex("DELETE FROM workout_exercises WHERE workout_id = ? AND exercise_id = ?", (wid, exercise_id))
+    return workout_full(wid)
+
+
 @router.delete("/api/workouts/{wid}/exercises/{exercise_id}", tags=["Workouts"])
 def remove_exercise(wid: int, exercise_id: int):
     with _lock:

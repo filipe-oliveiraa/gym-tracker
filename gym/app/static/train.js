@@ -569,6 +569,7 @@ async function viewWorkout(id) {
         const paired = e.superset && nextEx && nextEx.superset === e.superset;
         const sh = openSheet(`<div class="spread"><h1 style="margin:0">${esc(e.name)}</h1><button class="btn-link" data-x>Close</button></div>
           <div class="list" style="margin-top:12px">
+            ${live && e.sets.some((x) => !x.done) ? `<button class="pick" data-a="swap"><b>Swap exercise</b><div class="item-sub">Machine taken? Do another one in its place</div></button>` : ""}
             ${nextEx ? `<button class="pick" data-a="ss">${paired ? "Unlink superset" : `Superset with ${esc(nextEx.name)}`}<div class="item-sub">${paired ? "Back to normal sets and rests" : "One set of each, then rest"}</div></button>` : ""}
             ${e.sets.length > 1 ? `<button class="pick" data-a="rmset">Remove last set</button>` : ""}
             <button class="pick" data-a="history">History and records</button>
@@ -583,6 +584,13 @@ async function viewWorkout(id) {
             if (bb.dataset.a === "history") { closeSheet(); location.hash = `#/exercise/${e.exercise_id}`; return; }
             if (bb.dataset.a === "rmex" && !confirm("Remove this exercise and its sets from the workout?")) return;
             closeSheet();
+            if (bb.dataset.a === "swap") {
+              const nx = await pickExercise(w.exercises.map((x) => x.exercise_id), { title: `Swap ${e.name}`, muscle: e.muscle });
+              if (!nx) return;
+              w = await api(`workouts/${id}/exercises/${e.exercise_id}/replace`, { method: "POST", body: { exercise_id: nx.id } });
+              toast(`Now ${nx.name}`);
+              return render();
+            }
             if (bb.dataset.a === "ss") w = await api(`workouts/${id}/exercises/${e.exercise_id}`, { method: "PATCH", body: { superset_next: !paired } });
             if (bb.dataset.a === "rmset") w = await api(`sets/${e.sets[e.sets.length - 1].id}`, { method: "DELETE" });
             if (bb.dataset.a === "rmex") w = await api(`workouts/${id}/exercises/${e.exercise_id}`, { method: "DELETE" });

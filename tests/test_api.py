@@ -1175,6 +1175,29 @@ def test_timed_exercise(client):
     assert set_label(n) == "Plank hold, set 1, 0 kg × 45 s" and set_push_text(n) == ("Plank hold, set 1 of 1", "45 s")
 
 
+def test_replace_exercise_keeps_place_and_history(client):
+    bench, incline, squat = ex_id(client, "Bench Press"), ex_id(client, "Incline Bench Press"), ex_id(client, "Squat")
+    log(client, "Filipe", incline, [(50, 10), (50, 9)])                  # incline's own history
+    r = client.post("/api/routines", json={"user": "Filipe", "name": "Push", "items": [
+        {"exercise_id": bench, "sets": 3, "reps": 8, "rep_min": 6, "rir_plan": "2,1,0", "rest_s": 150},
+        {"exercise_id": squat, "sets": 1, "reps": 5}]}).json()
+    w = client.post("/api/workouts", json={"user": "Filipe", "routine_id": r["id"]}).json()
+    # Nothing done yet: swapped in place, weights from incline's last session, targets kept
+    w = client.post(f"/api/workouts/{w['id']}/exercises/{bench}/replace", json={"exercise_id": incline}).json()
+    assert [e["name"] for e in w["exercises"]] == ["Incline Bench Press", "Squat"]
+    e = w["exercises"][0]
+    assert [s["weight"] for s in e["sets"]] == [50, 50, 50] and [s["target_rir"] for s in e["sets"]] == [2, 1, 0]
+    assert e["rest_s"] == 150 and e["rep_min"] == 6 and e["rep_max"] == 8
+    # One set done, then the machine is taken: the done set stays with incline, the rest moves to bench below it
+    client.patch(f"/api/sets/{e['sets'][0]['id']}", json={"done": True})
+    w = client.post(f"/api/workouts/{w['id']}/exercises/{incline}/replace", json={"exercise_id": bench}).json()
+    assert [e["name"] for e in w["exercises"]] == ["Incline Bench Press", "Bench Press", "Squat"]
+    assert len(w["exercises"][0]["sets"]) == 1 and w["exercises"][0]["sets"][0]["done"] == 1
+    assert [s["target_rir"] for s in w["exercises"][1]["sets"]] == [1, 0]
+    assert client.post(f"/api/workouts/{w['id']}/exercises/{bench}/replace", json={"exercise_id": squat}).status_code == 409
+    assert client.post(f"/api/workouts/{w['id']}/exercises/9999/replace", json={"exercise_id": squat}).status_code == 404
+
+
 def test_week_streak(client):
     from app.core import ex
     bench = ex_id(client, "Bench Press")

@@ -1961,6 +1961,20 @@
         "title": "RecipeItem",
         "type": "object"
       },
+      "ReplaceIn": {
+        "properties": {
+          "exercise_id": {
+            "description": "The exercise to do instead",
+            "title": "Exercise Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "exercise_id"
+        ],
+        "title": "ReplaceIn",
+        "type": "object"
+      },
       "RestPush": {
         "properties": {
           "end_ms": {
@@ -5808,6 +5822,66 @@
           }
         },
         "summary": "Note, superset or station for an exercise",
+        "tags": [
+          "Workouts"
+        ]
+      }
+    },
+    "/api/workouts/{wid}/exercises/{exercise_id}/replace": {
+      "post": {
+        "description": "Puts another exercise in this one's place. Sets not ticked yet move to the new exercise, prefilled from its\nown last session and keeping their targets (reps, RIR); ticked sets stay with the original, which then stays\njust above. Each exercise keeps its own history.",
+        "operationId": "replace_exercise_api_workouts__wid__exercises__exercise_id__replace_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wid",
+            "required": true,
+            "schema": {
+              "title": "Wid",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Swap an exercise (machine taken)",
         "tags": [
           "Workouts"
         ]

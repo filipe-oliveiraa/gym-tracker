@@ -135,12 +135,13 @@ const Wake = {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Wake.wanted) { Wake.lock = null; Wake.on(); } });
 
 // Exercise picker: resolves with an exercise object or null
-function pickExercise(exclude = []) {
+// opts.title: sheet title; opts.muscle: with nothing typed, that muscle's exercises come first (swap a busy machine)
+function pickExercise(exclude = [], opts = {}) {
   return new Promise(async (resolve) => {
     let all;
     try { all = (await exercises()).filter((e) => !exclude.includes(e.id)); } catch (e) { fail(e); return resolve(null); }
     const sh = openSheet(`
-      <div class="spread"><h1 style="margin:0">Add exercise</h1><button class="btn-link" data-x>Cancel</button></div>
+      <div class="spread"><h1 style="margin:0">${esc(opts.title || "Add exercise")}</h1><button class="btn-link" data-x>Cancel</button></div>
       <input id="ex-q" type="search" placeholder="Search, or type a new name" autocomplete="off" style="margin:14px 0 4px">
       <div id="ex-list"></div>`);
     const body = sh.querySelector(".sheet-body");
@@ -152,9 +153,12 @@ function pickExercise(exclude = []) {
       const hits = all.filter((e) => !qv || e.name.toLowerCase().includes(qv) || e.muscle.toLowerCase().includes(qv));
       hits.sort((a, b) => (b.last_used || "").localeCompare(a.last_used || "") || a.name.localeCompare(b.name));
       const exact = all.some((e) => e.name.toLowerCase() === qv);
+      const row = (e) => `<button class="pick" data-id="${e.id}"><div>${esc(e.name)}</div>
+          <div class="item-sub">${esc(e.muscle)}, ${esc(e.equipment.toLowerCase())}${e.last_used ? `, last ${ago(e.last_used)}` : ""}</div></button>`;
+      const same = !qv && opts.muscle ? hits.filter((e) => e.muscle === opts.muscle) : [];
       $("#ex-list", sh).innerHTML = (qv && !exact ? `<button class="pick" data-new><b>Create "${esc(raw)}"</b></button>` : "") +
-        hits.slice(0, 80).map((e) => `<button class="pick" data-id="${e.id}"><div>${esc(e.name)}</div>
-          <div class="item-sub">${esc(e.muscle)}, ${esc(e.equipment.toLowerCase())}${e.last_used ? `, last ${ago(e.last_used)}` : ""}</div></button>`).join("");
+        (same.length ? `<h2 style="margin-top:8px">Also works ${esc(opts.muscle.toLowerCase())}</h2>${same.slice(0, 8).map(row).join("")}<h2>All exercises</h2>` : "") +
+        hits.filter((e) => !same.includes(e)).slice(0, 80).map(row).join("");
     };
     render();
     $("#ex-q", sh).oninput = render;
