@@ -16,14 +16,19 @@ function viewProfile() {
   };
 }
 
-// Next routine in the rotation: the one after the last routine done (matched by id, or by name for imports)
-function nextRoutine(routines, done) {
-  if (!routines.length) return null;
-  const last = done.find((w) => routines.some((r) => r.id === w.routine_id || r.name === w.name));
-  if (!last) return routines[0];
-  const i = routines.findIndex((r) => r.id === last.routine_id || r.name === last.name);
-  return routines[(i + 1) % routines.length];
+// The week: a checklist of the active plan's routines. Done ones are ticked (any order), the next is the first
+// not done yet, Monday starts clean. GET /api/week does the counting.
+const weekDots = (wk) => wk.routines.map((r) => `<span class="wk-dot ${r.done_day ? "on" : ""}" aria-hidden="true"></span>`).join("");
+function weekChecklist(wk, startable = true) {
+  return `<div class="list">${wk.routines.map((r) => `<div class="routine-row wk-row${r.id === wk.next_id ? " next" : ""}">
+      <span class="wk-tick ${r.done_day ? "on" : ""}" aria-hidden="true">${r.done_day ? "✓" : ""}</span>
+      <span style="flex:1;min-width:0"><span class="item-title">${esc(r.name)}</span>
+        <span class="small muted">${r.done_day ? `done ${dayLabel(r.done_day).toLowerCase()}` : `${r.exercises} exercise${r.exercises === 1 ? "" : "s"}`}</span></span>
+      ${startable && !r.done_day ? `<button class="btn btn-sm${r.id === wk.next_id ? " btn-primary" : ""}" data-routine="${r.id}" aria-label="Start ${esc(r.name)}">Start</button>` : ""}
+    </div>`).join("")}</div>`;
 }
+const planSwitch = (wk) => (wk.plans.length > 1 ? `<div class="seg seg-sm" role="radiogroup" aria-label="Plan you are following" style="margin-bottom:10px">${wk.plans.map((p) =>
+  `<button data-plan="${esc(p)}" role="radio" aria-checked="${p === wk.plan}" class="${p === wk.plan ? "on" : ""}">${esc(p)}</button>`).join("")}</div>` : "");
 
 async function startWorkout(b, routineId, day = null) {
   b.disabled = true;
@@ -41,12 +46,13 @@ const sumOf = (list, k) => list.reduce((a, x) => a + (x[k] || 0), 0);
 
 // Home: a summary of today. Training happens in Train, food in Food.
 async function viewHome() {
-  const [active, routines, sum, food, done, cardio, weight] = await Promise.all([
+  const [active, routines, sum, food, done, cardio, weight, wk] = await Promise.all([
     api(`workouts/active?user=${U()}`), api(`routines?user=${U()}`), api(`summary?user=${U()}`),
     api(`nutrition/day?user=${U()}&day=${isoDay(new Date())}`).catch(() => null), api(`workouts?user=${U()}&limit=20`),
     api(`cardio?user=${U()}`).catch(() => null), api(`body/weight?user=${U()}&days=14`).catch(() => null),
+    api(`week?user=${U()}`),
   ]);
-  const next = nextRoutine(routines, done);
+  const next = routines.find((r) => r.id === wk.next_id);
   const max = Math.max(1, ...sum.weeks);
   const today = done.filter((w) => isoDay(new Date(w.started_at)) === isoDay(new Date()));
   view.innerHTML = `
@@ -61,10 +67,14 @@ async function viewHome() {
         <div class="item-sub">${next.items.length} exercise${next.items.length === 1 ? "" : "s"}</div></div>
         <button class="btn btn-primary btn-block btn-big" data-routine="${next.id}" style="margin-top:12px">Start ${esc(next.name)}</button>
         <a class="btn-link" href="#/train" style="display:inline-block;margin-top:10px">Other workout</a></div>`
+      : wk.total && !next ? `${today.length ? "" : ""}<a class="item spread" href="#/train"><div><div class="item-title">Week done ✓</div>
+        <div class="item-sub">All ${wk.total} workouts${wk.plan ? ` of ${esc(wk.plan)}` : ""} this week. Something extra? Train has them all.</div></div><span class="muted">›</span></a>`
       : today.length ? `<a class="item" href="#/workout/${today[0].id}"><div class="item-title">Done today: ${esc(today[0].name)}</div>
         <div class="item-sub">${today[0].sets} set${today[0].sets === 1 ? "" : "s"}, ${kg(today[0].volume)} lifted</div></a>`
       : `<a class="btn btn-primary btn-block btn-big" href="#/train">Go to Train</a>`}
-    ${cardio && cardio.goal_per_week ? `<a class="item spread" href="#/train" style="margin-top:10px"><span>Cardio this week</span>
+    ${wk.total && !active ? `<a class="item spread" href="#/train" style="margin-top:10px"><span>Workouts this week${wk.plan && wk.plans.length > 1 ? ` (${esc(wk.plan)})` : ""}</span>
+      <span class="wk-dots">${weekDots(wk)} <span class="${wk.done >= wk.total ? "ok-text" : "muted"}">${wk.done} of ${wk.total}</span></span></a>` : ""}
+    ${cardio && cardio.goal_per_week ? `<a class="item spread" href="#/train" style="margin-top:4px"><span>Cardio this week</span>
       <span class="${cardio.this_week >= cardio.goal_per_week ? "ok-text" : "muted"}">${cardio.this_week} of ${cardio.goal_per_week}${cardio.this_week >= cardio.goal_per_week ? " ✓" : ""}</span></a>` : ""}
     ${weight ? `<div class="item spread" style="margin-top:4px"><a href="#/weight" style="flex:1;min-height:var(--tap);display:flex;flex-direction:column;justify-content:center;color:inherit">
         <span>Weight ${weight.latest ? `<b>${kgText(weight.latest.trend)}</b>` : ""}</span>
@@ -93,11 +103,12 @@ async function viewHome() {
 async function viewTrain(dayArg) {
   const day = dayArg && /^\d{4}-\d{2}-\d{2}$/.test(dayArg) ? dayArg : isoDay(new Date());
   const isToday = day === isoDay(new Date());
-  const [active, routines, done, cardio] = await Promise.all([
+  const [active, routines, done, cardio, wk] = await Promise.all([
     api(`workouts/active?user=${U()}`), api(`routines?user=${U()}`), api(`workouts?user=${U()}&limit=400`),
-    api(`cardio?user=${U()}&days=1&until=${day}`),
+    api(`cardio?user=${U()}&days=1&until=${day}`), api(`week?user=${U()}`),
   ]);
-  const next = nextRoutine(routines, done);
+  const inPlan = new Set(wk.routines.map((r) => r.id));
+  const others = routines.filter((r) => !inPlan.has(r.id));
   const onDay = done.filter((w) => isoDay(new Date(w.started_at)) === day);
   const cardioDay = cardio.sessions;
   view.innerHTML = `
@@ -112,14 +123,14 @@ async function viewTrain(dayArg) {
         <div class="item-sub">${dur(mins(w.started_at, w.ended_at))}, ${w.sets} set${w.sets === 1 ? "" : "s"}, ${kg(w.volume)} lifted</div></a>`).join("")}</div>`
       : !isToday && !cardioDay.length ? `<p class="muted" style="margin-top:18px">Rest day. Nothing logged on this day.</p>` : ""}
     ${!active ? `<h2>${isToday ? "Start a workout" : "Forgot to log one? Add it to this day"}</h2>
-      ${routines.length ? `${next ? `<div class="next-card"><div class="small muted">Next in your rotation</div>
-          <div class="spread" style="margin-top:2px"><span class="item-title" style="font-size:22px">${esc(next.name)}</span>
-            <span class="small muted">${next.items.length} exercise${next.items.length === 1 ? "" : "s"}</span></div>
-          <button class="btn btn-primary btn-block btn-big" data-routine="${next.id}" style="margin-top:12px" aria-label="Start ${esc(next.name)}">Start ${esc(next.name)}</button></div>` : ""}
-        <div class="list" style="margin-top:12px">${routines.filter((r) => !next || r.id !== next.id).map((r) => `<div class="routine-row">
-          <details><summary><span class="item-title">${esc(r.name)}</span> <span class="small muted">${r.items.length} exercise${r.items.length === 1 ? "" : "s"}</span></summary>
-            <div class="item-sub" style="margin-top:4px">${esc(r.items.map((i) => i.name).join(", ")) || "No exercises yet"}</div></details>
-          <button class="btn btn-sm" data-routine="${r.id}" aria-label="Start ${esc(r.name)}">Start</button></div>`).join("")}</div>`
+      ${routines.length ? `${isToday ? `${planSwitch(wk)}<div class="spread" style="margin-bottom:6px"><span class="small muted">This week${wk.plan ? `, ${esc(wk.plan)}` : ""}</span>
+          <span class="small ${wk.done >= wk.total ? "ok-text" : "muted"}">${wk.done} of ${wk.total} done${wk.done >= wk.total && wk.total ? " ✓" : ""}</span></div>
+        ${weekChecklist(wk)}` : `<div class="list">${routines.map((r) => `<div class="routine-row"><span class="item-title" style="flex:1">${esc(r.name)}</span>
+          <button class="btn btn-sm" data-routine="${r.id}" aria-label="Add ${esc(r.name)} on this day">Add</button></div>`).join("")}</div>`}
+        ${isToday && others.length ? `<details class="fold" style="margin-top:10px"><summary class="small muted">Other routines (${others.length})</summary>
+          <div class="list">${others.map((r) => `<div class="routine-row"><span style="flex:1;min-width:0"><span class="item-title">${esc(r.name)}</span>
+            <span class="small muted">${r.items.length} exercise${r.items.length === 1 ? "" : "s"}</span></span>
+            <button class="btn btn-sm" data-routine="${r.id}" aria-label="Start ${esc(r.name)}">Start</button></div>`).join("")}</div></details>` : ""}`
         : `<p class="muted">Save your usual sessions (Push, Pull, Legs) as routines: every set then opens with last time's weights.</p>`}
       <button class="btn btn-block" data-start style="margin-top:12px">${isToday ? "Start empty workout" : "Empty workout on this day"}</button>` : ""}
     ${!isToday ? `<a class="btn-link" href="#/train" style="display:inline-block;margin-top:18px">Back to today</a>` : ""}
@@ -134,6 +145,7 @@ async function viewTrain(dayArg) {
     const b = ev.target.closest("button");
     if (!b) return;
     if (b.hasAttribute("data-start") || b.dataset.routine) startWorkout(b, b.dataset.routine, isToday ? null : day);
+    if (b.dataset.plan && b.dataset.plan !== wk.plan) api("week/plan", { method: "PUT", body: { user: S.user, plan: b.dataset.plan } }).then(() => route()).catch(fail);
     if (b.hasAttribute("data-cardio")) cardioSheet(day, cardio.plan).then((ok) => ok && route());
     if (b.dataset.cdel) api(`cardio/${b.dataset.cdel}`, { method: "DELETE" }).then(() => { toast("Removed"); route(); }).catch(fail);
   };
@@ -731,7 +743,7 @@ async function viewExercise(id) {
   };
 }
 
-// Routines manager: the "back office" of Train. Order here is the rotation order Home and Train follow.
+// Routines manager: the "back office" of Train. Order here is the order of the week's checklist.
 // The cardio part of the plan: sessions a week, minutes, type, heart-rate zone
 function cardioPlanSheet(plan) {
   return new Promise((resolve) => {
@@ -777,10 +789,10 @@ async function viewRoutines() {
   const render = () => {
     view.innerHTML = `<a href="#/train" class="btn-link" style="display:inline-flex">‹ Train</a>
       <div class="spread"><h1>Routines</h1><a class="btn btn-sm btn-primary" href="#/routine/new">New routine</a></div>
-      ${list.length ? `<p class="small muted" style="margin-top:-6px">This order is your rotation: after the last one done, the next is suggested.</p>
+      ${list.length ? `<p class="small muted" style="margin-top:-6px">This order is the order of the week's checklist in Train. Give routines a plan (in each routine) to follow one plan at a time.</p>
         <div class="list">${list.map((r, i) => `<div class="routine-row" style="align-items:center">
           <a href="#/routine/${r.id}" style="flex:1;min-width:0;min-height:var(--tap);display:flex;align-items:center;gap:8px">
-            <span class="item-title">${esc(r.name)}</span><span class="small muted">${r.items.length} exercise${r.items.length === 1 ? "" : "s"}</span><span class="muted" style="margin-left:auto">›</span></a>
+            <span class="item-title">${esc(r.name)}</span><span class="small muted">${r.plan ? `${esc(r.plan)}, ` : ""}${r.items.length} exercise${r.items.length === 1 ? "" : "s"}</span><span class="muted" style="margin-left:auto">›</span></a>
           <button class="icon-btn" data-up="${i}" aria-label="Move ${esc(r.name)} up" ${i ? "" : "disabled"}>↑</button>
           <button class="icon-btn" data-down="${i}" aria-label="Move ${esc(r.name)} down" ${i < list.length - 1 ? "" : "disabled"}>↓</button></div>`).join("")}</div>`
       : `<p class="muted">A routine is a saved session (Push, Pull, Legs). Start it from Train and every set opens with last time's weights.</p>`}
@@ -805,14 +817,18 @@ async function viewRoutines() {
 }
 
 async function viewRoutine(id) {
-  let r = { name: "", items: [] };
+  let r = { name: "", plan: "", items: [] };
   const open = new Set();  // exercises expanded for editing; the rest stay one line
-  if (id !== "new") r = (await api(`routines?user=${U()}`)).find((x) => x.id == id) || r;
+  const all = await api(`routines?user=${U()}`);
+  if (id !== "new") r = all.find((x) => x.id == id) || r;
+  const plans = [...new Set(all.map((x) => x.plan).filter(Boolean))];
   const render = () => {
     view.innerHTML = `
       <a href="#/routines" class="btn-link" style="display:inline-flex">‹ Routines</a>
       <h1>${id === "new" ? "New routine" : "Edit routine"}</h1>
       <label class="field">Name<input id="rname" placeholder="Push, Pull, Legs, Upper..." value="${esc(r.name)}"></label>
+      <label class="field" style="margin-top:8px">Plan (optional)<input id="rplan" list="rplans" placeholder="e.g. Gym, Home" value="${esc(r.plan || "")}" maxlength="40"></label>
+      <datalist id="rplans">${plans.map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
       <h2>Exercises</h2><div class="list">
       ${r.items.map((it, i) => `<details class="item rx" data-i="${i}" ${open.has(i) ? "open" : ""}>
         <summary class="spread"><span><span class="item-title">${esc(it.name)}</span>
@@ -835,6 +851,7 @@ async function viewRoutine(id) {
   render();
   view.oninput = (ev) => {
     if (ev.target.id === "rname") r.name = ev.target.value;
+    if (ev.target.id === "rplan") r.plan = ev.target.value;
     const row = ev.target.closest("[data-i]");
     if (row && ev.target.dataset.k) r.items[row.dataset.i][ev.target.dataset.k] = Math.round(parseNum(ev.target.value));
     if (row && ev.target.hasAttribute("data-plan")) r.items[row.dataset.i].rir_plan = ev.target.value.replace(/[^0-9 ,]/g, "");
@@ -855,7 +872,7 @@ async function viewRoutine(id) {
         if (!r.name.trim()) { $("#rname").focus(); return toast("Give the routine a name"); }
         const items = r.items.map(({ exercise_id, sets, reps, rep_min, rest_s, rir_plan }) => ({ exercise_id, sets: sets || 1, reps: reps || 1,
           rep_min: rep_min && rep_min < reps ? rep_min : null, rest_s: Math.min(rest_s, 900), rir_plan: rir_plan || "" }));
-        await api(id === "new" ? "routines" : `routines/${id}`, { method: id === "new" ? "POST" : "PUT", body: { user: S.user, name: r.name, items } });
+        await api(id === "new" ? "routines" : `routines/${id}`, { method: id === "new" ? "POST" : "PUT", body: { user: S.user, name: r.name, plan: (r.plan || "").trim(), items } });
         toast("Routine saved");
         location.hash = "#/routines";
       }

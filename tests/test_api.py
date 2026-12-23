@@ -1115,3 +1115,46 @@ def test_strength_up_and_stalled(client):
     ex("UPDATE workouts SET started_at = strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now', '-40 days')")
     assert client.get("/api/progress/strength", params={"user": "Filipe"}).json()["exercises"] == []
     assert client.get("/api/progress/strength", params={"user": "Sofia"}).json() == {"up": [], "stalled": [], "exercises": []}
+
+
+def test_week_checklist_and_plans(client):
+    bench, squat = ex_id(client, "Bench Press"), ex_id(client, "Squat")
+    it = lambda e: [{"exercise_id": e, "sets": 1, "reps": 5}]  # noqa: E731
+    push = client.post("/api/routines", json={"user": "Filipe", "name": "Push", "items": it(bench)}).json()
+    pull = client.post("/api/routines", json={"user": "Filipe", "name": "Pull", "items": it(bench)}).json()
+    legs = client.post("/api/routines", json={"user": "Filipe", "name": "Legs", "items": it(squat)}).json()
+    wk = client.get("/api/week", params={"user": "Filipe"}).json()
+    assert wk["plan"] == "" and wk["plans"] == [] and wk["total"] == 3 and wk["next_id"] == push["id"]
+    # Pull done first: ticked; the next is still the first one not done
+    w = client.post("/api/workouts", json={"user": "Filipe", "routine_id": pull["id"]}).json()
+    client.patch(f"/api/sets/{w['exercises'][0]['sets'][0]['id']}", json={"weight": 60, "reps": 5, "done": True})
+    client.patch(f"/api/workouts/{w['id']}", json={"finish": True})
+    wk = client.get("/api/week", params={"user": "Filipe"}).json()
+    assert [r["done_day"] is not None for r in wk["routines"]] == [False, True, False]
+    assert wk["done"] == 1 and wk["next_id"] == push["id"]
+    # Last week's workout does not count
+    from app.core import ex
+    ex("UPDATE workouts SET started_at = strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now', '-8 days')")
+    assert client.get("/api/week", params={"user": "Filipe"}).json()["done"] == 0
+    assert legs["plan"] == ""
+
+    # Sofia: two plans; the active one is the plan of her last workout until she picks one
+    def mk(name, plan):
+        return client.post("/api/routines", json={"user": "Sofia", "name": name, "plan": plan, "items": it(squat)}).json()
+    lis = [mk("Lisboa 1", "Lisboa"), mk("Lisboa 2", "Lisboa")]
+    ale = mk("Alentejo 1", "Alentejo")
+    wk = client.get("/api/week", params={"user": "Sofia"}).json()
+    assert wk["plans"] == ["Lisboa", "Alentejo"] and wk["plan"] == "Lisboa" and wk["total"] == 2 and wk["next_id"] == lis[0]["id"]
+    w = client.post("/api/workouts", json={"user": "Sofia", "routine_id": ale["id"]}).json()
+    client.patch(f"/api/sets/{w['exercises'][0]['sets'][0]['id']}", json={"weight": 0, "reps": 15, "done": True})
+    client.patch(f"/api/workouts/{w['id']}", json={"finish": True})
+    wk = client.get("/api/week", params={"user": "Sofia"}).json()
+    assert wk["plan"] == "Alentejo" and wk["done"] == 1 and wk["next_id"] is None
+    wk = client.put("/api/week/plan", json={"user": "Sofia", "plan": "Lisboa"}).json()
+    assert wk["plan"] == "Lisboa" and wk["done"] == 0 and [r["name"] for r in wk["routines"]] == ["Lisboa 1", "Lisboa 2"]
+    assert client.get("/api/week", params={"user": "Sofia"}).json()["plan"] == "Lisboa"   # the choice sticks
+    assert client.put("/api/week/plan", json={"user": "Sofia", "plan": "Nope"}).status_code == 422
+    # Moving a routine to another plan through the editor
+    body = {"user": "Sofia", "name": "Lisboa 2", "plan": "Alentejo", "items": it(squat)}
+    r = client.put(f"/api/routines/{lis[1]['id']}", json=body).json()
+    assert r["plan"] == "Alentejo"

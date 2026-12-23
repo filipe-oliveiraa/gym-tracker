@@ -305,3 +305,13 @@ details.mus summary::-webkit-details-marker { display: none; }
 .fold-head { display: flex; width: 100%; justify-content: space-between; align-items: center; background: transparent; color: var(--chalk);
   font-size: 20px; font-weight: 800; padding: 0; margin-top: 18px; min-height: var(--tap); border-bottom: 1px solid var(--seam); }
 .fold-head[aria-expanded="true"] .fold-arrow { transform: rotate(90deg); }
+
+/* the week's checklist */
+.wk-row { align-items: center; gap: 10px; }
+.wk-row.next { box-shadow: inset 3px 0 0 var(--blue); padding-left: 8px; }
+.wk-tick { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--seam); display: inline-flex;
+  align-items: center; justify-content: center; font-size: 14px; font-weight: 800; color: #fff; }
+.wk-tick.on { background: var(--green); border-color: var(--green); }
+.wk-dots { display: inline-flex; align-items: center; gap: 4px; }
+.wk-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--seam); }
+.wk-dot.on { background: var(--green); }

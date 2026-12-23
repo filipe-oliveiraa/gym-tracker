@@ -1839,6 +1839,25 @@
         "title": "MealLog",
         "type": "object"
       },
+      "PlanIn": {
+        "properties": {
+          "plan": {
+            "description": "One of this person's plans",
+            "title": "Plan",
+            "type": "string"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "plan"
+        ],
+        "title": "PlanIn",
+        "type": "object"
+      },
       "RecipeIn": {
         "properties": {
           "cooked_g": {
@@ -1976,6 +1995,13 @@
             "title": "Name",
             "type": "string"
           },
+          "plan": {
+            "default": "",
+            "description": "Plan this routine belongs to (\"Lisboa\", \"Home\"); empty = no plan",
+            "maxLength": 40,
+            "title": "Plan",
+            "type": "string"
+          },
           "user": {
             "title": "User",
             "type": "string"
@@ -2047,7 +2073,7 @@
       "RoutineOrder": {
         "properties": {
           "ids": {
-            "description": "All of this person's routine ids, in the new order (= rotation order)",
+            "description": "All of this person's routine ids, in the new order (= the week's order)",
             "items": {
               "type": "integer"
             },
@@ -2305,6 +2331,105 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "Week": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "next_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First routine not done this week; null when all are done",
+            "title": "Next Id"
+          },
+          "plan": {
+            "description": "Active plan (empty: the person has no plans, all routines count)",
+            "title": "Plan",
+            "type": "string"
+          },
+          "plans": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
+          "routines": {
+            "description": "The active plan's routines, in order",
+            "items": {
+              "$ref": "#/components/schemas/WeekRoutine"
+            },
+            "title": "Routines",
+            "type": "array"
+          },
+          "start": {
+            "description": "Monday of this week",
+            "title": "Start",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plan",
+          "plans",
+          "start",
+          "routines",
+          "done",
+          "total"
+        ],
+        "title": "Week",
+        "type": "object"
+      },
+      "WeekRoutine": {
+        "properties": {
+          "done_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Local day it was done this week, or null",
+            "title": "Done Day"
+          },
+          "exercises": {
+            "title": "Exercises",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plan": {
+            "title": "Plan",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "plan",
+          "exercises"
+        ],
+        "title": "WeekRoutine",
+        "type": "object"
+      },
       "WeightIn": {
         "properties": {
           "day": {
@@ -2451,7 +2576,7 @@
   "info": {
     "description": "Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
     "title": "Gym Tracker API",
-    "version": "2.2.0"
+    "version": "2.3.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4894,7 +5019,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Reorder routines (the rotation follows this order)",
+        "summary": "Reorder routines (the week's checklist follows this order)",
         "tags": [
           "Routines"
         ]
@@ -5152,6 +5277,89 @@
         "summary": "Get Summary",
         "tags": [
           "Progress"
+        ]
+      }
+    },
+    "/api/week": {
+      "get": {
+        "operationId": "week_api_week_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "title": "User",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Week"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "This week's checklist of the active plan",
+        "tags": [
+          "Routines"
+        ]
+      }
+    },
+    "/api/week/plan": {
+      "put": {
+        "operationId": "choose_plan_api_week_plan_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Week"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose the plan you are following",
+        "tags": [
+          "Routines"
         ]
       }
     },

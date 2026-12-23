@@ -250,6 +250,8 @@ MIGRATIONS: list[tuple[int, str]] = [
             PRIMARY KEY (meal_id, position)
         )
     """),
+    # 13: routines grouped in plans (a person can follow one plan at a time: "Lisboa" at the gym, "Alentejo" at home)
+    (13, "ALTER TABLE routines ADD COLUMN plan TEXT NOT NULL DEFAULT ''"),
 ]
 
 

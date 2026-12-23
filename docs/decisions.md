@@ -95,3 +95,6 @@ Leaving an open workout for Food or Home and tapping Train showed the Train page
 
 ## Progress is one overview page (Dec 2026)
 History is a log, not progress, and Filipe found it odd as the first thing in Progress. Progress is now one short page with only what is worth acting on: exercises going up and stalled (3 sessions without a better best set; Epley without the 12-rep cap so high-rep work counts), one line about this week's sets per muscle, and links to Exercises and History (`#/progress/history`). Weight and recent records stay on Home, not repeated here. Filipe asked for "nothing with too much content".
+
+## The week's checklist replaces the rotation (Dec 2026)
+"The routine after the last one done" hid what the week looked like and mixed up Sofia's two plans (Lisboa at the gym, Alentejo at home). Plans are weekly, so the app now shows the active plan as a checklist for the week (Monday to Sunday, local): a routine is ticked when a workout of it is finished, in any order; the next is the first not done; nothing carries over. Routines get an optional `plan`; a person with several plans picks the active one (stored in `user_settings` as `plan`), defaulting to the plan of the last workout. Chosen because it matches how people think about a plan ("3 of 5 this week, Legs left") and needs no catch-up logic.
