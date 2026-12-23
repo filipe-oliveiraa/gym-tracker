@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.1
+### Fixes
+- Drop sets show as an indented sub-row, and a changed routine rest applies again over old phone adjustments
+
 ## 0.28.0
 ### Features
 - Tick sets from the lock screen with a Done button on the rest notification
