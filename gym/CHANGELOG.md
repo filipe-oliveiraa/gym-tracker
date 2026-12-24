@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.0
+### Features
+- New app icon, a white dumbbell on the app blue
+
 ## 0.33.0
 ### Features
 - Swap an exercise in two taps when a machine is taken, same-muscle alternatives first
