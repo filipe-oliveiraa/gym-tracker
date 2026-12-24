@@ -101,3 +101,6 @@ History is a log, not progress, and Filipe found it odd as the first thing in Pr
 
 ## From the big workout apps: what we took and what we left (Dec 2026)
 Looked at what lifters praise and complain about in Strong, Hevy and Fitbod. Already covered here (often better): fast logging with last values, lock-screen rest alerts (a common complaint there), double progression with RIR, machines per exercise, plans by week. Added: holds counted in seconds with a countdown (Sofia's plan has planks) and a streak of complete weeks. Dropped at Filipe's request: automatic warm-up sets. Swapping an exercise mid-workout was dropped and then brought back for Sofia (busy machines), made quick: first item in the exercise menu, same-muscle alternatives listed first. Left out on purpose: social feed, generated workouts, watch apps.
+
+## App icon (Dec 2026)
+Filipe wanted something like MyFitnessPal's icon: flat, one strong colour, a white symbol. The icon is a white dumbbell on the app blue (light-to-dark diagonal), drawn with cairo at each size (`apple-touch-icon` 180, 192, 512 maskable, add-on `icon.png` 128 and `logo.png` 250); the dumbbell stays inside the maskable safe zone. Icon links carry `?v=<version>` so phones fetch the new one.
