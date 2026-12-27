@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.1
+### Fixes
+- Food search finds products by brand and name together, like "milbona high protein"
+
 ## 0.34.0
 ### Features
 - New app icon, a white dumbbell on the app blue
