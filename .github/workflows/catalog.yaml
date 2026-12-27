@@ -30,13 +30,22 @@ jobs:
           curl -sSfL --retry 5 --retry-all-errors -o /tmp/food.parquet \
             https://huggingface.co/datasets/openfoodfacts/product-database/resolve/main/food.parquet
           ls -lh /tmp/food.parquet
-      - name: Build
-        run: pip install -q duckdb==1.4.3 && python tools/build_catalog.py /tmp/food.parquet
-      - name: Commit when it changed
+      - name: Compare
         run: |
-          git add gym/app/catalog.tsv.gz
-          git diff --cached --quiet && { echo "No change"; exit 0; }
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -q -m "chore: refresh the food catalogue"
-          git pull -q --rebase && git push -q
+          pip install -q duckdb==1.4.3
+          curl -sSfL --retry 5 -o /tmp/off.csv.gz https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz
+          ls -lh /tmp/off.csv.gz
+          python - <<'PY'
+          import duckdb
+          c = duckdb.connect()
+          c.execute("""CREATE TABLE csv AS SELECT * FROM (SELECT code, product_name, brands, countries_tags, unique_scans_n, "energy-kcal_100g" AS kcal,
+            proteins_100g AS p FROM read_csv('/tmp/off.csv.gz', delim='\t', header=true, quote='', escape='', all_varchar=true, ignore_errors=true, max_line_size=20000000))
+            WHERE countries_tags LIKE '%portugal%' OR countries_tags LIKE '%spain%' OR code LIKE '560%'""")
+          c.execute("CREATE TABLE pq AS SELECT code, countries_tags FROM read_parquet('/tmp/food.parquet')")
+          print("DEBUG csv", c.sql("SELECT count(*), count(kcal) FROM csv").fetchall())
+          print("DEBUG yogurt", c.sql("SELECT * FROM csv WHERE code LIKE '%4335619076464'").fetchall())
+          print("DEBUG missing", c.sql("SELECT count(*), count(kcal) FROM csv WHERE code NOT IN (SELECT code FROM pq)").fetchall())
+          print("DEBUG sample", c.sql("SELECT code, product_name, brands, unique_scans_n FROM csv WHERE code NOT IN (SELECT code FROM pq) AND kcal IS NOT NULL ORDER BY try_cast(unique_scans_n AS INT) DESC NULLS LAST LIMIT 30").fetchall())
+          print("DEBUG nocountry", c.sql("SELECT count(*) FROM csv JOIN pq USING (code) WHERE pq.countries_tags IS NULL").fetchall())
+          print("DEBUG columns", [r[0] for r in c.sql("DESCRIBE SELECT * FROM read_csv('/tmp/off.csv.gz', delim='\t', header=true, quote='', all_varchar=true, ignore_errors=true)").fetchall()][:75])
+          PY
