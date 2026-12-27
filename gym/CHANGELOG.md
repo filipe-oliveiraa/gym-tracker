@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.0
+### Features
+- Instant food search over 89,000 products from Portugal and Spain, by brand and name, forgiving typos
+
 ## 0.34.1
 ### Fixes
 - Food search finds products by brand and name together, like "milbona high protein"
