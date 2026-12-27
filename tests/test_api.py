@@ -963,6 +963,40 @@ def test_module_dependencies_point_down():
 
 
 
+def test_online_search_matches_brand_and_name(client, monkeypatch):
+    """'milbona high protein natural' found nothing: plain text only searches product names, never the brand."""
+    from urllib.parse import unquote
+
+    from app import nutrition
+    yogurt = {"code": "4335619076464", "product_name": "High Protein Natural", "brands": ["xx:milbona"],
+              "nutriments": {"energy-kcal_100g": 53, "proteins_100g": 10, "carbohydrates_100g": 2.8, "fat_100g": 0.2}}
+    asked = []
+
+    def fake(url):
+        asked.append(unquote(url.split("?q=")[1].split("&")[0]))
+        return {"hits": [yogurt] if ") OR (" in asked[-1] or "iogurte" not in asked[-1] else []}
+    monkeypatch.setattr(nutrition, "off_get_json", fake)
+    monkeypatch.setattr(nutrition, "_off_calls", [])
+    hits = client.get("/api/foods", params={"q": "Milbona high protein natural", "online": True, "user": "Filipe"}).json()
+    assert hits[0]["name"] == "High Protein Natural" and hits[0]["brand"] == "Milbona"
+    assert asked[0].startswith("(milbona OR brands:*milbona* OR brands:*Milbona*) (high OR ")
+    # One word that fits nothing must not empty the search: any of the words, and only foods matching most of them show
+    hits = client.get("/api/foods", params={"q": "iogurte milbona protein", "online": True, "user": "Filipe"}).json()
+    assert ") OR (" in asked[-1] and any(h["barcode"] == "4335619076464" for h in hits)
+    # Never more than the budget, fallback included
+    for i in range(12):
+        client.get("/api/foods", params={"q": f"iogurte nada{i}", "online": True})
+    assert len(nutrition._off_calls) == 8
+
+
+def test_online_query_is_safe_and_minds_accents(client):
+    from app import nutrition
+    client.post("/api/foods", json={"name": "Pão de forma", "kcal": 250})
+    assert nutrition.off_query("pao").startswith("(pao OR pão")
+    assert nutrition.off_query('0% "x') == "(0) (x)" and nutrition.off_query("%:*") == ""
+    assert nutrition.off_query("leite 0% mimosa").count("(") == 2  # single characters only narrow it for nothing
+
+
 def test_search_brand_tags_are_readable():
     from app import nutrition
     assert nutrition.clean_brand("xx:kirkland-signature") == "Kirkland Signature"

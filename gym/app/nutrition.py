@@ -358,6 +358,39 @@ _off_calls: list[float] = []
 _off_cache: dict[str, tuple[float, list[int]]] = {}
 
 
+def off_query(term, strict=True):
+    """The typed words as a query where each one may match the name or the brand: plain text only searches names, so
+    'milbona high protein natural' found nothing. Brands are raw tags ('xx:milbona', 'xx:Milbona'), hence wildcards in
+    both cases. The index minds accents, so 'pao' also tries the spelling seen in our own foods ('pão').
+    `strict` wants every word; otherwise any of them, and our own ranking sorts it out."""
+    words = "".join(c if c.isalnum() else " " for c in term.lower()).split()
+    words = ([w for w in words if len(w) > 1] or words)[:6]
+    if not words:
+        return ""
+    spellings: dict[str, set[str]] = {}
+    for f in q("SELECT name FROM foods"):
+        for w in "".join(c if c.isalnum() else " " for c in f["name"].lower()).split():
+            if w != norm(w):
+                spellings.setdefault(norm(w), set()).add(w)
+    parts = []
+    for w in words:
+        ways = [w, *sorted(spellings.get(w, ()))[:2]]
+        if len(w) > 2:
+            ways += [f"brands:*{w}*", f"brands:*{w.capitalize()}*"]
+        parts.append("(" + " OR ".join(ways) + ")")
+    return (" " if strict else " OR ").join(parts)
+
+
+def off_search(term, strict=True):
+    """Foods found online for a term, cached here; their ids."""
+    import urllib.parse
+    query = off_query(term, strict)
+    if not query:
+        return []
+    foods = [off_to_food(p) for p in search_products(off_get_json(OFF_SEARCH.format(q=urllib.parse.quote(query))))[:24]]
+    return [upsert_food(f)["id"] for f in foods if f]
+
+
 def off_allowed():
     t = time.time()
     _off_calls[:] = [x for x in _off_calls if t - x < 60]
@@ -372,7 +405,7 @@ def search_foods(term: str = Query("", alias="q", max_length=80), user: str | No
                  limit: int = 30):
     """Without `q`: this person's most used foods. With `q`: local matches ranked by relevance (built-in generic
     foods and your own first, accent-insensitive, English names work too).
-    `online=true` also searches Open Food Facts (Portugal first) and caches the products. Upstream allows 10
+    `online=true` also searches Open Food Facts, by name and brand, and caches the products. Upstream allows 10
     searches per minute: the Pi keeps itself to 8 per minute and reuses a term's results for an hour; past the
     budget it answers with local results only."""
     if user:
@@ -384,13 +417,10 @@ def search_foods(term: str = Query("", alias="q", max_length=80), user: str | No
         if cached and time.time() - cached[0] < 3600:
             found = cached[1]
         elif off_allowed():
-            import urllib.parse
             try:
-                data = off_get_json(OFF_SEARCH.format(q=urllib.parse.quote(term.strip())))
-                for p in search_products(data)[:24]:
-                    f = off_to_food(p)
-                    if f:
-                        found.append(upsert_food(f)["id"])
+                found = off_search(term)
+                if len(found) < 3 and " " in key and off_allowed():
+                    off_search(term, strict=False)  # one odd word emptied it: these show only if most words match
                 _off_cache[key] = (time.time(), found)
             except Exception as e:  # noqa: BLE001  network errors must not break local search
                 raise HTTPException(502, f"Open Food Facts search is not answering right now ({e})") from e

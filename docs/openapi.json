@@ -3397,7 +3397,7 @@
     },
     "/api/foods": {
       "get": {
-        "description": "Without `q`: this person's most used foods. With `q`: local matches ranked by relevance (built-in generic\nfoods and your own first, accent-insensitive, English names work too).\n`online=true` also searches Open Food Facts (Portugal first) and caches the products. Upstream allows 10\nsearches per minute: the Pi keeps itself to 8 per minute and reuses a term's results for an hour; past the\nbudget it answers with local results only.",
+        "description": "Without `q`: this person's most used foods. With `q`: local matches ranked by relevance (built-in generic\nfoods and your own first, accent-insensitive, English names work too).\n`online=true` also searches Open Food Facts, by name and brand, and caches the products. Upstream allows 10\nsearches per minute: the Pi keeps itself to 8 per minute and reuses a term's results for an hour; past the\nbudget it answers with local results only.",
         "operationId": "search_foods_api_foods_get",
         "parameters": [
           {
