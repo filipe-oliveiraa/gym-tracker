@@ -1069,7 +1069,8 @@ def test_reference_table_never_touches_our_data(shop):
     assert shop.patch(f"/api/foods/{f['id']}", json={"kcal": 200}).json()["source"] == "custom"  # not INSA's values any more
     assert shop.delete("/api/foods/reference").json()["loaded"] is False
     assert names("arroz") != [] and "Arroz tipo 1" not in names("arroz") and names("iogurte grego") == found["iogurte grego"]
-    assert shop.get("/api/nutrition/day", params={"user": "Filipe"}).json()["totals"]["kcal"] == 600  # the log stays
+    day = shop.get("/api/nutrition/day", params={"user": "Filipe", "day": date.today().isoformat()}).json()
+    assert day["totals"]["kcal"] == 600  # the log stays
     assert shop.get("/api/foods/reference/IS002").status_code == 404
     twice = {**REF, "foods": REF["foods"][:1] * 2}
     assert shop.post("/api/import/reference", json=twice).status_code == 422
