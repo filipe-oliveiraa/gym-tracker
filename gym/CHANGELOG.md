@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.36.0
+### Features
+- Room for the official Portuguese food table (INSA) in the food search
+
 ## 0.35.0
 ### Features
 - Instant food search over 89,000 products from Portugal and Spain, by brand and name, forgiving typos
