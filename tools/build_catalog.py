@@ -1,6 +1,6 @@
 """Build the food catalogue shipped with the app: products sold in Portugal, and the popular ones of Spain.
 
-Reads the Open Food Facts database (Parquet export, licence ODbL) and writes gym/app/data/catalog.tsv.gz.
+Reads the Open Food Facts database (Parquet export, licence ODbL) and writes gym/app/catalog.tsv.gz.
 Runs in GitHub Actions (.github/workflows/catalog.yaml), monthly: python tools/build_catalog.py food.parquet
 """
 import gzip
@@ -11,12 +11,12 @@ from pathlib import Path
 
 import duckdb
 
-OUT = Path(__file__).resolve().parent.parent / "gym" / "app" / "data" / "catalog.tsv.gz"
+OUT = Path(__file__).resolve().parent.parent / "gym" / "app" / "catalog.tsv.gz"
 COLUMNS = ("code", "name", "names", "brand", "brands", "quantity", "unit", "kcal", "protein", "carbs", "fat", "fiber", "sugar",
            "salt", "serving_g", "serving_label", "categories", "scans", "pt")
 MIN_SCANS_ES = 2  # Spain has ten times more products: only those people really scan
-NUTRIENTS = {"energy-kcal": "kcal", "energy-kj": "kj", "energy": "energy", "proteins": "protein", "carbohydrates": "carbs", "fat": "fat",
-             "fiber": "fiber", "sugars": "sugar", "salt": "salt"}
+NUTRIENTS = {"energy-kcal": "kcal", "energy-kj": "kj", "energy": "energy", "proteins": "protein", "carbohydrates": "carbs",
+             "fat": "fat", "fiber": "fiber", "sugars": "sugar", "salt": "salt"}
 
 
 def norm(s):
@@ -88,18 +88,19 @@ def main(path):
                 stats["no nutrition" if not n else "no name"] += 1
                 continue
             brands = [clean(b, 60) for b in (r["brands"] or "").split(",") if b.strip()]
-            cats = [c.split(":", 1)[1].replace("-", " ") for c in (r["categories_tags"] or []) if c.startswith(("en:", "pt:"))][-4:]
+            cats = [c[3:].replace("-", " ") for c in (r["categories_tags"] or []) if c.startswith(("en:", "pt:"))][-4:]
             try:
                 serving = float(r["serving_quantity"] or 0)
             except ValueError:
                 serving = 0
-            f = lambda k: "" if n.get(k) is None else f"{round(n[k], 2):g}"  # noqa: E731
+            values = ["" if n.get(k) is None else f"{round(n[k], 2):g}"
+                      for k in ("kcal", "protein", "carbs", "fat", "fiber", "sugar", "salt")]
             stats["pt" if r["pt"] else "es"] += 1
             for m in (1, 2, 3, 5, 10):
                 stats[f"{'pt' if r['pt'] else 'es'} scans>={m}"] += r["scans"] >= m
             out.append((r["code"], name, others, brands[0] if brands else "", ", ".join(brands[1:4]), clean(r["quantity"], 24),
-                        "ml" if (r["product_quantity_unit"] or "").lower() == "ml" else "g", f"{round(n['kcal'], 1):g}", f("protein"),
-                        f("carbs"), f("fat"), f("fiber"), f("sugar"), f("salt"), f"{serving:g}" if 0 < serving <= 2000 else "",
+                        "ml" if (r["product_quantity_unit"] or "").lower() == "ml" else "g", *values,
+                        f"{serving:g}" if 0 < serving <= 2000 else "",
                         clean(r["serving_size"], 40) if serving else "", ", ".join(cats), r["scans"], int(r["pt"])))
     out.sort(key=lambda r: r[0])
     OUT.parent.mkdir(exist_ok=True)

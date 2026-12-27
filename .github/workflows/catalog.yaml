@@ -34,7 +34,7 @@ jobs:
         run: pip install -q duckdb==1.4.3 && python tools/build_catalog.py /tmp/food.parquet
       - name: Commit when it changed
         run: |
-          git add gym/app/data/catalog.tsv.gz
+          git add gym/app/catalog.tsv.gz
           git diff --cached --quiet && { echo "No change"; exit 0; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
