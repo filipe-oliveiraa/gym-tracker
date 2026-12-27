@@ -29,9 +29,11 @@ jobs:
         run: |
           curl -sSfL --retry 5 --retry-all-errors -o /tmp/food.parquet \
             https://huggingface.co/datasets/openfoodfacts/product-database/resolve/main/food.parquet
-          ls -lh /tmp/food.parquet
+          curl -sSfL --retry 5 --retry-all-errors -o /tmp/products.csv.gz \
+            https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz
+          ls -lh /tmp/food.parquet /tmp/products.csv.gz
       - name: Build
-        run: pip install -q duckdb==1.4.3 && python tools/build_catalog.py /tmp/food.parquet
+        run: pip install -q duckdb==1.4.3 && python tools/build_catalog.py /tmp/food.parquet /tmp/products.csv.gz
       - name: Commit when it changed
         run: |
           git add gym/app/catalog.tsv.gz

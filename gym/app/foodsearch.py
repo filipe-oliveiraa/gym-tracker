@@ -195,8 +195,8 @@ def build(db_path, source=SOURCE):
     con.executescript("""
         PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;
         CREATE TABLE products(id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT, names TEXT, brand TEXT, brands TEXT,
-          quantity TEXT, unit TEXT, kcal REAL, protein REAL, carbs REAL, fat REAL, fiber REAL, sugar REAL, salt REAL, serving_g REAL,
-          serving_label TEXT, categories TEXT, scans INTEGER, pt INTEGER, pop REAL);
+          quantity TEXT, unit TEXT, kcal REAL, protein REAL, carbs REAL, fat REAL, fiber REAL, sugar REAL, salt REAL,
+          serving_g REAL, serving_label TEXT, categories TEXT, scans INTEGER, pt INTEGER, pop REAL);
         CREATE VIRTUAL TABLE idx USING fts5(name, names, brand, categories, content='', tokenize='unicode61 remove_diacritics 2');
         CREATE VIRTUAL TABLE vocab USING fts5vocab(idx, 'row');""")
     text = io.StringIO(gzip.decompress(Path(source).read_bytes()).decode())
@@ -429,7 +429,7 @@ def rank(term, household, limit=30):
             f = {**f, **{k: info[k] for k in ("names", "brands", "quantity", "categories")}}
         known_food = f["uses"] or f["favorite"] or f["source"] in ("custom", "recipe")
         bonus = info["pop"] if info else 12 if (f["barcode"] or "").startswith("560") else 0
-        bonus += {"generic": 62, "custom": 50, "recipe": 55}.get(f["source"], 0)
+        bonus += {"generic": 75, "custom": 60, "recipe": 70}.get(f["source"], 0)
         bonus += (40 if f["favorite"] else 0) + min(f["uses"] * 20, 80)  # habits win after a few uses
         if not known_food and f["source"] == "off" and f["protein"] == 0 and f["carbs"] == 0 and f["fat"] == 0 and f["kcal"] > 5:
             bonus -= 40  # an entry without its label
