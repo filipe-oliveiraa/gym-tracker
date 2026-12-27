@@ -1,0 +1,42 @@
+name: Food catalogue
+
+# Rebuilds the food catalogue (products of Portugal and Spain) from Open Food Facts and commits it.
+# It ships with the next release: a "chore:" commit does not make one by itself.
+on:
+  schedule:
+    - cron: "23 4 3 * *"
+  workflow_dispatch:
+  push:
+    paths: [tools/build_catalog.py, .github/workflows/catalog.yaml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: catalog-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Download Open Food Facts
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors -o /tmp/food.parquet \
+            https://huggingface.co/datasets/openfoodfacts/product-database/resolve/main/food.parquet
+          ls -lh /tmp/food.parquet
+      - name: Build
+        run: pip install -q duckdb==1.4.3 && python tools/build_catalog.py /tmp/food.parquet
+      - name: Commit when it changed
+        run: |
+          git add gym/app/data/catalog.tsv.gz
+          git diff --cached --quiet && { echo "No change"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "chore: refresh the food catalogue"
+          git pull -q --rebase && git push -q
