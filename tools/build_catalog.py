@@ -135,4 +135,5 @@ def main(path):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    print("DEBUG", duckdb.sql(f"SELECT code, lang, product_name, brands, countries_tags, unique_scans_n, obsolete, nutriments FROM read_parquet('{sys.argv[1]}') WHERE code LIKE '%4335619076464'").fetchall())
+    print("DEBUG", duckdb.sql(f"SELECT max(last_modified_t), count(*) FROM read_parquet('{sys.argv[1]}')").fetchall())
