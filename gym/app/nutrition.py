@@ -8,7 +8,9 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .core import VERSION, _lock, check_user, ex, norm, now, q, q1
+from . import foodsearch
+from .core import VERSION, _lock, check_user, ex, now, q, q1
+from .text import norm
 
 router = APIRouter()
 
@@ -135,6 +137,8 @@ class FoodPatch(BaseModel):
 
 
 def food_with_usage(f, user):
+    if user and not f["id"]:
+        return {**f, "times": 0, "last_at": None, "last_grams": None, "favorite": False, "category": ""}
     if user:
         u = q1("""SELECT COUNT(*) AS times, MAX(logged_at) AS last_at,
                          (SELECT grams FROM food_logs WHERE user = ? AND food_id = ? ORDER BY id DESC LIMIT 1) AS last_grams
@@ -277,79 +281,13 @@ def update_recipe(rid: int, body: RecipeIn):
         return save_recipe(rid, body)
 
 
-def close(a, b, limit):
-    """Levenshtein distance of a and b is at most `limit` (small strings, early exit)."""
-    if abs(len(a) - len(b)) > limit:
-        return False
-    prev = list(range(len(b) + 1))
-    for i, ca in enumerate(a, 1):
-        cur = [i]
-        for j, cb in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
-        if min(cur) > limit:
-            return False
-        prev = cur
-    return prev[-1] <= limit
-
-
-def word_match(w, tokens, hay):
-    """How well one typed word matches a food: 1 exact, 0.9 start of a word, 0.75 inside, 0.6 typo, 0 none."""
-    if w in tokens:
-        return 1.0
-    if any(tk.startswith(w) for tk in tokens):
-        return 0.9
-    if len(w) >= 3 and w in hay:
-        return 0.75
-    limit = 1 if len(w) <= 6 else 2
-    if len(w) >= 4 and any(close(w, tk[:len(w) + limit], limit) or close(w, tk, limit) for tk in tokens):
-        return 0.6
-    return 0.0
-
-
-def rank_foods(term, user, online_ids=()):
-    """Forgiving and relevant: every typed word is matched on its own (start of a word, inside a word, one or
-    two typos), words may be split or joined ('yo pro' finds 'YoPro'), and foods matching most of the words
-    still show. Then: what you eat most, the plain food ('Banana') before products that merely contain the
-    word, exact and leading matches first, short names before long ones."""
-    t = norm(term.strip())
-    words = t.split()
-    joined = t.replace(" ", "")
+def household_foods(user, online_ids=()):
+    """Every food kept here, with what the ranking needs: times logged, favourite, just found online."""
     fav_ids = {r["food_id"] for r in q("SELECT food_id FROM food_favorites WHERE user = ?", (user,))} if user else set()
     uses = {r["food_id"]: r["n"] for r in q("SELECT food_id, COUNT(*) AS n FROM food_logs WHERE user = ? GROUP BY food_id",
                                             (user,))} if user else {}
-    scored = []
-    for f in q("SELECT * FROM foods"):
-        name, hay = norm(f["name"]), norm(f"{f['name']} {f['brand']} {f['aliases']}")
-        tokens = [x for x in "".join(c if c.isalnum() else " " for c in hay).split() if x]
-        squashed = "".join(tokens)
-        if len(joined) >= 4 and joined in squashed:
-            coverage = 1.0  # 'yo pro manga' vs 'YoPro Manga', 'peitofrango' vs 'peito frango'
-        else:
-            coverage = sum(word_match(w, tokens, hay) for w in words) / max(len(words), 1)
-        if coverage < 0.5 and f["id"] not in online_ids:
-            continue
-        first = name.split()[0] if name else ""
-        score = coverage * 100
-        if name == t:
-            score += 100
-        elif name.startswith(t + " ") or first == t:
-            score += 70
-        elif name.startswith(t):
-            score += 55
-        elif any(w == t for w in norm(f["aliases"]).split()):
-            score += 60
-        elif f" {t}" in f" {name}":
-            score += 30
-        score += {"generic": 25, "custom": 15, "recipe": 20}.get(f["source"], 0)
-        if (f["barcode"] or "").startswith("560"):  # GS1 prefix of Portugal: what is on the shelf here
-            score += 8
-        if fav_ids and f["id"] in fav_ids:
-            score += 40
-        score += min(uses.get(f["id"], 0) * 20, 80)  # habits win after a few uses
-        score -= len(name) / 8
-        scored.append((score, {**f, "uses": uses.get(f["id"], 0)}))
-    scored.sort(key=lambda x: -x[0])
-    return [f for _, f in scored]
+    return [{**f, "uses": uses.get(f["id"], 0), "favorite": f["id"] in fav_ids, "online": f["id"] in online_ids}
+            for f in q("SELECT * FROM foods")]
 
 
 # Open Food Facts allows 10 searches per minute per IP. The app searches it by itself while you type (after a
@@ -403,8 +341,10 @@ def off_allowed():
 @router.get("/api/foods", tags=["Nutrition"], summary="Search foods (local, optionally Open Food Facts)")
 def search_foods(term: str = Query("", alias="q", max_length=80), user: str | None = None, online: bool = False,
                  limit: int = 30):
-    """Without `q`: this person's most used foods. With `q`: local matches ranked by relevance (built-in generic
-    foods and your own first, accent-insensitive, English names work too).
+    """Without `q`: this person's most used foods. With `q`: your own foods and the built-in catalogue (products of
+    Portugal and Spain) in one ranking. Accents, plurals, typos, joined words and the Portuguese, Spanish or English
+    name all work; `match` (0 to 1) says how much of the search a food matches. A catalogue product has `id` null and
+    `source` "catalog" until it is used: get it with `/api/foods/barcode/{barcode}`, which copies it to your foods.
     `online=true` also searches Open Food Facts, by name and brand, and caches the products. Upstream allows 10
     searches per minute: the Pi keeps itself to 8 per minute and reuses a term's results for an hour; past the
     budget it answers with local results only."""
@@ -425,7 +365,7 @@ def search_foods(term: str = Query("", alias="q", max_length=80), user: str | No
             except Exception as e:  # noqa: BLE001  network errors must not break local search
                 raise HTTPException(502, f"Open Food Facts search is not answering right now ({e})") from e
     if term.strip():
-        rows = rank_foods(term, user, found)
+        rows = foodsearch.rank(term, household_foods(user, found), limit)
     else:
         rows = q("""SELECT f.*, COUNT(l.id) AS uses FROM foods f JOIN food_logs l ON l.food_id = f.id AND l.user = ?
                     GROUP BY f.id ORDER BY MAX(l.id) DESC LIMIT ?""", (user, limit))
@@ -434,12 +374,18 @@ def search_foods(term: str = Query("", alias="q", max_length=80), user: str | No
 
 @router.get("/api/foods/barcode/{code}", tags=["Nutrition"], summary="Look up a barcode")
 def food_by_barcode(code: str, user: str | None = None, refresh: bool = False):
-    """Local cache first, then Open Food Facts. 404 if nobody knows the product (create it by hand then)."""
+    """Your foods first, then the built-in catalogue, then Open Food Facts. The product is saved in your foods.
+    404 if nobody knows it (create it by hand then)."""
     if not code.isdigit() or not 6 <= len(code) <= 14:
         raise HTTPException(422, "A barcode is 6 to 14 digits")
     local = q1("SELECT * FROM foods WHERE barcode = ?", (code,))
     if local and not refresh:
         return food_with_usage(local, user)
+    known = None if refresh else foodsearch.by_barcode(code)
+    if known:
+        keep = ("barcode", "name", "brand", "unit", *NUTRIENTS, "serving_g")
+        return food_with_usage(upsert_food({"source": "off", **{k: known[k] for k in keep},
+                                            "serving_label": known["serving_label"] or None}), user)
     try:
         data = off_get_json(OFF_PRODUCT.format(code=code))
     except Exception as e:  # noqa: BLE001

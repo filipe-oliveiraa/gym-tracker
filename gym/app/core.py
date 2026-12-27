@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from . import db
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "2.4.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "2.5.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 VERSION = os.environ.get("GYM_VERSION", "dev")
 _conn = None
 _lock = threading.RLock()
@@ -142,12 +142,6 @@ def snapshot(label: str) -> str:
     for p in old[:-10]:
         p.unlink(missing_ok=True)
     return path.name
-
-
-def norm(text):
-    """Lowercase, accents removed: 'Maçã' and 'maca' match."""
-    import unicodedata
-    return "".join(c for c in unicodedata.normalize("NFKD", (text or "").lower()) if not unicodedata.combining(c))
 
 
 def setting(user, key, default=None):

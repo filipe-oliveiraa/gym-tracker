@@ -345,3 +345,19 @@ function plateSheet(weight, perSide = false) {
   };
   render();
 }
+
+// The keyboard covers the bottom of the page on iPhone, and iOS 26 floats a 68 px glass bar over the page above it that
+// visualViewport does not report. Sheets with a list under a search field leave that much room (--kb, --glass).
+if (window.visualViewport) {
+  const ios = !!window.CSS?.supports?.("-webkit-touch-callout", "none");
+  const fit = () => {
+    const v = window.visualViewport, st = document.documentElement.style;
+    const kb = Math.max(0, window.innerHeight - v.height - v.offsetTop);
+    st.setProperty("--kb", `${kb}px`);
+    document.documentElement.classList.toggle("typing", kb > 100);
+    st.setProperty("--glass", ios && kb > 100 ? "68px" : "0px");
+  };
+  window.visualViewport.addEventListener("resize", fit);
+  window.visualViewport.addEventListener("scroll", fit);
+  fit();
+}
