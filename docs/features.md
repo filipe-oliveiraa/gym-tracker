@@ -84,6 +84,7 @@ A "Food" tab per person, like MyFitnessPal but on the Pi.
 - **Search** answers as you type, with no internet: about 89,000 products from Portugal and Spain (Continente, Pingo Doce, Lidl, Mercadona, Auchan, Prozis...) ship with the app, next to your own foods and the plain ones (banana, rice, eggs). Type the food, the brand or both, in any order: "milbona high protein", "skyr continente", "atum bom petisco".
 - It understands accents, plurals, typos ("iogrute"), joined or split words ("peitofrango", "yo pro") and the same food in Portuguese, Spanish or English. What you have logged comes first, then plain foods and what most people scan. Each result shows brand and pack size, and a small pack is one tap ("+ 125 g").
 - When the catalogue has little that fits, Open Food Facts is searched online by itself. At the end of the list: search more online, scan the barcode, or create the food. A product you use is saved in your foods.
+- **Home cooking and plain foods**: when the official Portuguese food table (INSA) is loaded, its dishes and raw or cooked foods show in the search as "Plain food, INSA table", with the source on the food itself. It lives in its own file on the Pi and can be removed without touching your foods or logs.
 - The catalogue refreshes itself once a month and arrives as an add-on update.
 - Tabs narrow the results: All, Favourites, Recipes, My foods.
 - **Favourites**: "☆ Add to favourites" on any food, with a category (Protein, Snacks, your own). Favourites rank first in search. Per person.

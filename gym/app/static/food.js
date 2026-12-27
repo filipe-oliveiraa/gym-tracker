@@ -48,7 +48,7 @@ const labelCheck = (f) => {
   const m = 4 * (f.protein || 0) + 4 * (f.carbs || 0) + 9 * (f.fat || 0);
   return f.kcal > 20 && m > 0 && Math.abs(m - f.kcal) / f.kcal > 0.2 ? Math.round(m) : null;
 };
-const sourceBadge = (f) => `<span class="chip">${{ off: "Open Food Facts", generic: "Generic", recipe: "Recipe" }[f.source] || "Your food"}</span>`;
+const sourceBadge = (f) => `<span class="chip">${{ off: "Open Food Facts", generic: "Generic", insa: "INSA table", recipe: "Recipe" }[f.source] || "Your food"}</span>`;
 
 // Barcode decoding: zxing-cpp compiled to WebAssembly, loaded only when someone scans (about 1 MB, cached).
 // Much more tolerant of tilt, curved packs and blur than the old JavaScript port.
@@ -169,8 +169,8 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
     const inTab = (f) => tab === "all" || (tab === "fav" && f.favorite) || (tab === "recipe" && f.source === "recipe")
       || (tab === "mine" && (f.times > 0 || f.source === "custom" || f.source === "recipe"));
     // A catalogue product has no id until it is used: then the Pi copies it to our foods (own)
-    const key = (f) => f.id ?? `b${f.barcode}`;
-    const own = async (f) => (f.id ? f : { ...f, ...(await api(`foods/barcode/${f.barcode}?user=${U()}`)) });
+    const key = (f) => f.id ?? (f.ref ? `r${f.ref}` : `b${f.barcode}`);
+    const own = async (f) => (f.id ? f : { ...f, ...(await api(`foods/${f.ref ? `reference/${encodeURIComponent(f.ref)}` : `barcode/${f.barcode}`}?user=${U()}`)) });
     const row = (f, extra = "") => `<div class="food-row"><button class="pick" data-food="${key(f)}">
         <div>${f.favorite ? `<span class="star" aria-label="Favourite">★</span> ` : ""}${esc(f.name)}${f.brand ? ` <span class="muted">${esc(f.brand)}</span>` : ""}</div>
         <div class="item-sub">${extra || `${r0(f.kcal)} kcal, <span class="mp">P</span> ${num(f.protein)} <span class="mc">C</span> ${num(f.carbs)} <span class="mf">F</span> ${num(f.fat)} per 100 ${f.unit}`}</div></button>
@@ -202,7 +202,7 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
     // A search result: the name, then whose it is and the pack (what tells two of them apart), then the numbers
     const hit = (f) => {
       const g = f.usual_grams || f.last_grams || f.serving_g || 100;
-      const who = [f.brand, f.quantity].filter(Boolean).map(esc).join(", ") || (f.source === "generic" ? "Plain food" : f.source === "recipe" ? "Your recipe" : f.source === "custom" ? "Your food" : "");
+      const who = [f.brand, f.quantity].filter(Boolean).map(esc).join(", ") || (f.source === "generic" ? "Plain food" : f.source === "insa" ? "Plain food, INSA table" : f.source === "recipe" ? "Your recipe" : f.source === "custom" ? "Your food" : "");
       return `<div class="food-row hit"><button class="pick" data-food="${key(f)}">
         <div class="hit-name">${f.favorite ? `<span class="star" aria-label="Favourite">★</span> ` : ""}${esc(f.name)}</div>
         ${who || f.times ? `<div class="item-sub">${who}${f.times ? `${who ? ", " : ""}<b>${f.times}× logged</b>` : ""}</div>` : ""}
@@ -330,6 +330,7 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
           <div class="row small" style="margin:-4px 0 8px;flex-wrap:wrap">${sourceBadge(f)}<button class="btn-link" data-edit>${f.source === "recipe" ? "Edit recipe" : "Edit food"}</button>
             <button class="btn-link" data-fav>${f.favorite ? `★ ${f.category ? esc(f.category) : "Favourite"}` : "☆ Add to favourites"}</button></div>
           ${labelCheck(f) ? `<p class="small warn">Label check: the macros add up to ${labelCheck(f)} kcal per 100 ${f.unit}, not ${r0(f.kcal)}. If the label says otherwise, tap Edit food.</p>` : ""}
+          ${f.credit ? `<p class="small muted" style="margin:0 0 10px">${esc(f.credit)}</p>` : ""}
           <div class="row" style="flex-wrap:wrap">${chips.map((c) => `<button class="btn btn-sm" data-g="${c}">${c === f.serving_g && f.serving_label ? esc(f.serving_label) : `${num(c)} ${f.unit}`}</button>`).join("")}</div>
           <div class="stepper">
             <button class="btn" data-step="-${step}" aria-label="${step} ${f.unit} less">−</button>

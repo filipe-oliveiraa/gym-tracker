@@ -67,6 +67,13 @@ Filipe: "make the search amazing based on best practices". Searching online was 
 - **Quality is a test**: `tests/search_golden.tsv` lists real searches and what must come first, run against the real catalogue in CI. When a search disappoints, add a line, then fix it.
 - **Refresh**: `.github/workflows/catalog.yaml`, monthly, commits and releases by itself. The Pi downloads nothing new. Data is Open Food Facts, ODbL: the catalogue file in this public repo stays under that licence, with attribution.
 
+## INSA food table as a separate, private reference (2026-12-27)
+Open Food Facts stays the base for packaged products: FatSecret only gives US data for free, MyFitnessPal has no public API, USDA has little for Portuguese shops. Its gap is home cooking, which the INSA table (1,376 raw, cooked and processed foods) covers.
+- **Not in this repo**: the download terms invoke copyright and ask for a visible source, and this repo is public. An ops task in the private `ha-config` repo reads the file from the house and sends it to `POST /api/import/reference`.
+- **Its own file** (`/data/reference.db`, same format as the catalogue), replaced in one step. Our foods and logs are never touched, `DELETE /api/foods/reference` removes it, and without it the search is exactly what it was. A food is copied to `foods` on first use (`ref` is its code there).
+- **Ranking**: like a well known product, after the built-in plain foods, and at most 4 on the first screen, because "arroz" alone has dozens of entries.
+- Editing an INSA food makes it a custom one: the values are no longer theirs, so neither is the credit.
+
 ## Accessibility floor in the e2e test
 A UX review (docs/ux-review.md) found 43 text colours below WCAG AA and 75 controls under 44 px, mostly from two tokens (blue and red used as text) and a 36 px small-button size. Fixing the tokens fixed most of it. To keep it that way, `tests/e2e.py` measures the main screens with `tests/ux_audit.js` and fails on targets under 24 px, text under AA contrast, text under 12 px, sideways scroll or unnamed controls. Colour fills (blue, red, green) stay as they were; `--blue-text` and `--red-text` exist for text on dark surfaces.
 

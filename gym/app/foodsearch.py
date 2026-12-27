@@ -188,8 +188,13 @@ def typo_limit(w):
 
 
 # ---------- the catalogue ----------
-def build(db_path, source=SOURCE):
-    """Catalogue file -> SQLite with a full-text index and the vocabulary used to correct typos."""
+def shipped(source=SOURCE):
+    text = io.StringIO(gzip.decompress(Path(source).read_bytes()).decode())
+    return csv.DictReader(text, delimiter="\t", quoting=csv.QUOTE_NONE)
+
+
+def build(db_path, rows=None, min_docs=2):
+    """Catalogue rows -> SQLite with a full-text index and the vocabulary used to correct typos."""
     Path(db_path).unlink(missing_ok=True)
     con = sqlite3.connect(db_path)
     con.executescript("""
@@ -199,8 +204,7 @@ def build(db_path, source=SOURCE):
           serving_g REAL, serving_label TEXT, categories TEXT, scans INTEGER, pt INTEGER, pop REAL);
         CREATE VIRTUAL TABLE idx USING fts5(name, names, brand, categories, content='', tokenize='unicode61 remove_diacritics 2');
         CREATE VIRTUAL TABLE vocab USING fts5vocab(idx, 'row');""")
-    text = io.StringIO(gzip.decompress(Path(source).read_bytes()).decode())
-    for i, r in enumerate(csv.DictReader(text, delimiter="\t", quoting=csv.QUOTE_NONE), 1):
+    for i, r in enumerate(shipped() if rows is None else rows, 1):
         nums = [float(r[k]) if r[k] else None for k in NUMBERS]
         scans, pt = int(r["scans"]), int(r["pt"])
         con.execute(f"INSERT INTO products VALUES ({','.join('?' * 21)})", (
@@ -208,7 +212,7 @@ def build(db_path, source=SOURCE):
             r["categories"], scans, pt, popularity(scans, pt)))
         con.execute("INSERT INTO idx(rowid, name, names, brand, categories) VALUES (?,?,?,?,?)",
                     (i, r["name"], r["names"], f"{r['brand']} {r['brands']}", r["categories"]))
-    con.execute("CREATE TABLE terms AS SELECT term, doc AS n FROM vocab WHERE doc >= 2 AND length(term) >= 3")
+    con.execute(f"CREATE TABLE terms AS SELECT term, doc AS n FROM vocab WHERE doc >= {int(min_docs)} AND length(term) >= 3")
     con.execute("CREATE INDEX terms_first ON terms(substr(term, 1, 1), length(term))")
     con.execute("CREATE UNIQUE INDEX terms_term ON terms(term)")
     con.execute("INSERT INTO idx(idx) VALUES ('optimize')")
@@ -227,55 +231,116 @@ def popularity(scans, pt):
 _local = threading.local()
 
 
-def catalog():
-    """Read-only connection to the catalogue, one per thread; None when the image has none (tests, a bare checkout)."""
-    path = os.environ.get("CATALOG_DB", "/srv/catalog.db")
-    if getattr(_local, "path", None) != path:
-        _local.path, _local.con = path, None
-        if os.path.exists(path):
-            _local.con = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)
-            _local.con.row_factory = sqlite3.Row
-    return _local.con
+def _open(path):
+    """Read-only connection, one per thread and per version of the file; None when it does not exist."""
+    try:
+        s = os.stat(path)
+    except OSError:
+        return None
+    have = _local.__dict__.setdefault("cons", {})
+    version = (s.st_mtime_ns, s.st_ino)
+    if have.get(path, (None,))[0] != version:
+        con = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)
+        con.row_factory = sqlite3.Row
+        have[path] = (version, con)
+    return have[path][1]
 
 
-def as_food(r):
-    """A catalogue row shaped like a row of `foods`; `id` is None until somebody logs it (then it is copied there)."""
+def reference_path():
+    """An official food table loaded on this Pi only (INSA), next to the household database."""
+    return str(Path(os.environ.get("DATA_DIR", "/data")) / "reference.db")
+
+
+def sources():
+    """What can be searched besides the household's own foods: the shipped catalogue and, if loaded, the reference table."""
+    found = {"catalog": _open(os.environ.get("CATALOG_DB", "/srv/catalog.db")), "insa": _open(reference_path())}
+    return {k: con for k, con in found.items() if con}
+
+
+def as_food(r, source="catalog"):
+    """A catalogue row shaped like a row of `foods`; `id` is None until somebody logs it (then it is copied there).
+    Reference foods have no barcode: `ref` identifies them."""
     keep = ("name", "names", "brand", "brands", "quantity", "unit", *NUMBERS, "serving_label", "categories", "pop")
-    return {"id": None, "source": "catalog", "barcode": r["code"], "aliases": "", **{k: r[k] for k in keep}}
+    barcode, ref = (r["code"], None) if source == "catalog" else (None, r["code"])
+    return {"id": None, "source": source, "barcode": barcode, "ref": ref, "aliases": "", **{k: r[k] for k in keep}}
 
 
 @lru_cache(maxsize=4000)
 def by_barcode(code):
-    con = catalog()
+    con = sources().get("catalog")
     r = con and con.execute("SELECT * FROM products WHERE code IN (?, ?)", (code, code.zfill(13))).fetchone()
     return as_food(r) if r else None
+
+
+def by_ref(code):
+    con = sources().get("insa")
+    r = con and con.execute("SELECT * FROM products WHERE code = ?", (code,)).fetchone()
+    return as_food(r, "insa") if r else None
+
+
+# ---------- the reference table ----------
+REFERENCE_POP = 35  # like a well known product; the built-in plain foods still come first
+MAX_REFERENCE_ON_TOP = 4  # 'arroz' has dozens of entries: the first screen keeps room for products
+
+
+def load_reference(foods, version, credit):
+    """Replaces the whole table in one step: searches see the old one or the new one, never half of it."""
+    path = Path(reference_path())
+    tmp = path.with_suffix(".new")
+    count = build(tmp, ({"names": "", "brand": "", "brands": "", "quantity": "", "serving_label": "", "scans": 0, "pt": 1,
+                         **{k: "" for k in NUMBERS}, **{k: "" if v is None else v for k, v in f.items()}} for f in foods), 1)
+    con = sqlite3.connect(tmp)
+    con.execute("UPDATE products SET pop = ?", (REFERENCE_POP,))
+    con.execute("CREATE TABLE info(version TEXT, credit TEXT)")
+    con.execute("INSERT INTO info VALUES (?, ?)", (version, credit))
+    con.commit()
+    con.close()
+    os.replace(tmp, path)
+    forget()
+    return count
+
+
+def remove_reference():
+    Path(reference_path()).unlink(missing_ok=True)
+    forget()
+
+
+def reference_info():
+    con = sources().get("insa")
+    if not con:
+        return None
+    r = con.execute("SELECT version, credit, (SELECT COUNT(*) FROM products) AS foods FROM info").fetchone()
+    return dict(r)
+
+
+def forget():
+    for f in (by_barcode, known, correct):
+        f.cache_clear()
 
 
 # ---------- understanding the query ----------
 @lru_cache(maxsize=2000)
 def known(prefix):
     """How many products have a word that starts like this."""
-    con = catalog()
-    if not con:
-        return 0
     span = (prefix, prefix + "\U0010ffff")
-    return con.execute("SELECT COALESCE(SUM(n), 0) FROM terms WHERE term >= ? AND term < ?", span).fetchone()[0]
+    return sum(con.execute("SELECT COALESCE(SUM(n), 0) FROM terms WHERE term >= ? AND term < ?", span).fetchone()[0]
+               for con in sources().values())
 
 
 def term_count(w):
-    con = catalog()
-    r = con and con.execute("SELECT n FROM terms WHERE term = ?", (w,)).fetchone()
-    return r["n"] if r else 0
+    rows = [con.execute("SELECT n FROM terms WHERE term = ?", (w,)).fetchone() for con in sources().values()]
+    return sum(r["n"] for r in rows if r)
 
 
 @lru_cache(maxsize=2000)
 def correct(w):
     """The most common word within a typo or two of an unknown one ('iogrute' -> 'iogurte'), or None."""
-    con, limit = catalog(), typo_limit(w)
-    if not con or not limit:
+    limit = typo_limit(w)
+    if not limit:
         return None
-    rows = con.execute("SELECT term, n FROM terms WHERE substr(term, 1, 1) = ? AND length(term) BETWEEN ? AND ?",
-                       (w[0], len(w) - limit, len(w) + limit)).fetchall()
+    rows = [r for con in sources().values()
+            for r in con.execute("SELECT term, n FROM terms WHERE substr(term, 1, 1) = ? AND length(term) BETWEEN ? AND ?",
+                                 (w[0], len(w) - limit, len(w) + limit))]
     near = [(distance(w, r["term"], limit), -r["n"], r["term"]) for r in rows]
     near = [x for x in near if x[0] <= limit]
     return min(near)[2] if near else None
@@ -283,8 +348,7 @@ def correct(w):
 
 def split_word(w):
     """'peitofrango' -> ['peito', 'frango'] when both halves are common words."""
-    con = catalog()
-    if not con or len(w) < 7:
+    if len(w) < 7:
         return None
     best = None
     for i in range(3, len(w) - 2):
@@ -301,7 +365,7 @@ def understand(term, ours=frozenset()):
     for w in words_of(term)[:8]:
         if w in STOP or len(w) == 1:
             filler.append(w)
-        elif not catalog() or w in _SYN or known(stem(w)) or any(t.startswith(stem(w)) for t in ours):
+        elif not sources() or w in _SYN or known(stem(w)) or any(t.startswith(stem(w)) for t in ours):
             words.append(w)
         else:
             near = min(((distance(w, t, typo_limit(w)), t) for t in ours), default=(9, ""))
@@ -332,10 +396,9 @@ def group(w):
     return "(" + " OR ".join(ways) + ")"
 
 
-def candidates(words, limit=250):
+def candidates(con, source, words, limit=250):
     """Products worth ranking: every word first; when that finds little, all but one of them."""
-    con = catalog()
-    if not con or not words:
+    if not words:
         return []
     found: dict[int, sqlite3.Row] = {}
 
@@ -348,7 +411,7 @@ def candidates(words, limit=250):
         fetch(" AND ".join(group(w) for w in v))
     if len(found) < 8 and len(words) > 1:
         fetch(" OR ".join("(" + " AND ".join(group(w) for j, w in enumerate(words) if j != i) + ")" for i in range(len(words))))
-    return [as_food(r) for r in found.values()]
+    return [as_food(r, source) for r in found.values()]
 
 
 # ---------- ranking ----------
@@ -369,7 +432,7 @@ def word_match(w, fields):
         return 0.7
     if len(w) >= 3 and w in hay:
         return 0.75
-    limit = 0 if catalog() else typo_limit(w)  # with the catalogue, `understand` has already fixed the typos
+    limit = 0 if sources() else typo_limit(w)  # with the catalogue, `understand` has already fixed the typos
     if limit and any(distance(w, t, limit) <= limit or distance(w, t[:len(w)], limit) <= limit for t in names | brand):
         return 0.6
     return 0.0
@@ -425,43 +488,51 @@ def rank(term, household, limit=30):
     if not words:
         return []
     ways = variants(words)
-    con = catalog()
     scored = []
 
     def add(f, bonus, floor=0.5):
         points, matched = max(score(f, v, filler, typed) for v in ways)
         if matched >= floor:
             scored.append((points + bonus, {**f, "match": round(matched, 2)}))
-    mine = set()
+    mine, refs = set(), set()
     for f in household:
-        info = by_barcode(f["barcode"]) if con and f["barcode"] and f["source"] == "off" else None
+        info = by_barcode(f["barcode"]) if f["barcode"] and f["source"] == "off" else None
         if info:
             f = {**f, **{k: info[k] for k in ("names", "brands", "quantity", "categories")}}
             if not f["uses"] and not f["favorite"]:
                 f["brand"] = info["brand"] or f["brand"]  # the catalogue tidies brand names up
         bonus = info["pop"] if info else 12 if (f["barcode"] or "").startswith("560") else 0
-        bonus += {"generic": 75, "custom": 60, "recipe": 70}.get(f["source"], 0)
+        bonus += {"generic": 75, "custom": 60, "recipe": 70, "insa": REFERENCE_POP}.get(f["source"], 0)
         bonus += (40 if f["favorite"] else 0) + (min(30 + f["uses"] * 20, 110) if f["uses"] else 0)  # habits win
         if f["barcode"]:
             mine.add(f["barcode"].zfill(13))
+        if f.get("ref"):
+            refs.add(f["ref"])
         add(f, bonus, 0 if f.get("online") else 0.5)
-    for f in candidates(words):
-        if f["barcode"].zfill(13) not in mine:
-            add(f, f["pop"])
+    for source, con in sources().items():
+        for f in candidates(con, source, words):
+            if f["ref"] not in refs if f["ref"] else f["barcode"].zfill(13) not in mine:
+                add(f, f["pop"], 0.75 if source == "insa" else 0.5)  # plain foods must really fit: no 'arroz' for 'arroz de pato'
     scored.sort(key=lambda x: -x[0])
     # The same product in several pack sizes, or typed in twice, shows once: the best placed one
-    out, seen = [], []
+    out, seen, later, shown = [], [], [], 0
     for _, f in scored:
         same = (" ".join(sorted(words_of(f["name"]))), " ".join(words_of(f["brand"] or "")[:1]))
         twins = [k for s, k in seen if s == same]
         if (len(twins) > 1 or any(abs(k - f["kcal"]) < 8 for k in twins)) and not (f.get("uses") or f.get("favorite")) \
-                and f["source"] in ("off", "catalog"):
+                and f["source"] in ("off", "catalog", "insa"):
             continue
+        if f["source"] == "insa" and not f["id"]:
+            shown += 1
+            if shown > MAX_REFERENCE_ON_TOP:
+                later.append(f)
+                continue
         seen.append((same, f["kcal"]))
         out.append(f)
         if len(out) >= limit:
             break
-    return out
+    at = min(len(out), 12)
+    return [*out[:at], *later, *out[at:]][:limit]
 
 
 if __name__ == "__main__":

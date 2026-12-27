@@ -1961,6 +1961,212 @@
         "title": "RecipeItem",
         "type": "object"
       },
+      "ReferenceFood": {
+        "properties": {
+          "carbs": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Carbs",
+            "type": "number"
+          },
+          "categories": {
+            "default": "",
+            "description": "Food group, used by the search",
+            "maxLength": 200,
+            "title": "Categories",
+            "type": "string"
+          },
+          "code": {
+            "description": "Its code in the table",
+            "maxLength": 20,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "title": "Code",
+            "type": "string"
+          },
+          "fat": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Fat",
+            "type": "number"
+          },
+          "fiber": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiber"
+          },
+          "kcal": {
+            "description": "Per 100 g of the edible part",
+            "maximum": 905.0,
+            "minimum": 0.0,
+            "title": "Kcal",
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 160,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          },
+          "protein": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Protein",
+            "type": "number"
+          },
+          "salt": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salt"
+          },
+          "sugar": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sugar"
+          },
+          "unit": {
+            "default": "g",
+            "enum": [
+              "g",
+              "ml"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "kcal",
+          "protein",
+          "carbs",
+          "fat"
+        ],
+        "title": "ReferenceFood",
+        "type": "object"
+      },
+      "ReferenceIn": {
+        "properties": {
+          "credit": {
+            "description": "Source line shown on every food, as the publisher asks",
+            "maxLength": 300,
+            "title": "Credit",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": true,
+            "description": "Default true: validate and report only. Send false to load.",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "foods": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceFood"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Foods",
+            "type": "array"
+          },
+          "version": {
+            "maxLength": 40,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "credit",
+          "foods"
+        ],
+        "title": "ReferenceIn",
+        "type": "object"
+      },
+      "ReferenceInfo": {
+        "properties": {
+          "credit": {
+            "default": "",
+            "title": "Credit",
+            "type": "string"
+          },
+          "foods": {
+            "default": 0,
+            "title": "Foods",
+            "type": "integer"
+          },
+          "loaded": {
+            "title": "Loaded",
+            "type": "boolean"
+          },
+          "version": {
+            "default": "",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loaded"
+        ],
+        "title": "ReferenceInfo",
+        "type": "object"
+      },
+      "ReferenceResult": {
+        "properties": {
+          "credit": {
+            "default": "",
+            "title": "Credit",
+            "type": "string"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "foods": {
+            "default": 0,
+            "title": "Foods",
+            "type": "integer"
+          },
+          "loaded": {
+            "title": "Loaded",
+            "type": "boolean"
+          },
+          "version": {
+            "default": "",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loaded",
+          "dry_run"
+        ],
+        "title": "ReferenceResult",
+        "type": "object"
+      },
       "ReplaceIn": {
         "properties": {
           "exercise_id": {
@@ -2621,7 +2827,7 @@
   "info": {
     "description": "Local gym log for the household. No authentication: reachable only on the home LAN, the tailnet and through Home Assistant ingress. Times are ISO 8601; stored in UTC. Weights in kg.",
     "title": "Gym Tracker API",
-    "version": "2.5.0"
+    "version": "2.6.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3619,6 +3825,104 @@
         ]
       }
     },
+    "/api/foods/reference": {
+      "delete": {
+        "description": "The search goes back to what it was. Foods already used stay, with their history.",
+        "operationId": "remove_reference_api_foods_reference_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Remove the reference table",
+        "tags": [
+          "Nutrition"
+        ]
+      },
+      "get": {
+        "operationId": "reference_table_api_foods_reference_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "The reference food table in use",
+        "tags": [
+          "Nutrition"
+        ]
+      }
+    },
+    "/api/foods/reference/{code}": {
+      "get": {
+        "description": "Your copy of it, made the first time. Later loads of the table do not change it.",
+        "operationId": "reference_food_api_foods_reference__code__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Use a food of the reference table",
+        "tags": [
+          "Nutrition"
+        ]
+      }
+    },
     "/api/foods/{food_id}": {
       "patch": {
         "operationId": "patch_food_api_foods__food_id__patch",
@@ -3828,6 +4132,48 @@
           }
         },
         "summary": "List import batches",
+        "tags": [
+          "Data"
+        ]
+      }
+    },
+    "/api/import/reference": {
+      "post": {
+        "description": "An official food table (INSA) for the search, kept in its own file on this Pi: it never touches your foods, logs or\ntraining, and loading it again replaces it. A food is copied to yours only when somebody uses it. Dry run by default.",
+        "operationId": "load_reference_api_import_reference_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Load a reference food table",
         "tags": [
           "Data"
         ]

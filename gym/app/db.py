@@ -254,6 +254,9 @@ MIGRATIONS: list[tuple[int, str]] = [
     (13, "ALTER TABLE routines ADD COLUMN plan TEXT NOT NULL DEFAULT ''"),
     # 14: exercises held for time (plank): sets store seconds in `reps`
     (14, "ALTER TABLE exercises ADD COLUMN unit TEXT NOT NULL DEFAULT 'reps'"),
+    # 15: foods copied from the reference table (INSA) remember their code there
+    (15, """ALTER TABLE foods ADD COLUMN ref TEXT;
+            CREATE UNIQUE INDEX IF NOT EXISTS foods_ref ON foods(ref) WHERE ref IS NOT NULL"""),
 ]
 
 

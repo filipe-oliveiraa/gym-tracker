@@ -1035,6 +1035,46 @@ def test_own_foods_win_and_their_words_are_never_corrected(shop):
         assert shop.get("/api/foods", params={"q": term, "user": "Filipe"}).json()[0]["name"] == "Bolo da Tixa", term
 
 
+REF = {"version": "7.1 (2026)", "credit": "Fonte: Tabela da Composição de Alimentos. INSA. v 7.1 - 2026", "foods": [
+    {"code": "IS001", "name": "Arroz de pato", "kcal": 180, "protein": 9, "carbs": 20, "fat": 7, "categories": "pratos"},
+    {"code": "IS002", "name": "Banana", "kcal": 95, "protein": 1.6, "carbs": 21.8, "fat": 0.4},
+    {"code": "IS003", "name": "Caldo verde com chouriço", "kcal": 45, "protein": 1.5, "carbs": 5, "fat": 2},
+    *({"code": f"IS1{i:02}", "name": f"Arroz tipo {i}", "kcal": 130, "protein": 2.5, "carbs": 28, "fat": 0} for i in range(20))]}
+
+
+def test_reference_table_never_touches_our_data(shop):
+    """Loaded in its own file: our foods and logs stay the same, a food is copied on first use, removing it undoes it."""
+    from app.core import q
+    def ours():
+        return [q(f"SELECT * FROM {t}") for t in ("foods", "food_logs", "food_favorites", "exercises")]
+    def names(term):
+        return [h["name"] for h in shop.get("/api/foods", params={"q": term, "user": "Filipe"}).json()]
+    before, found = ours(), {t: names(t) for t in ("arroz", "banana", "arroz de pato", "iogurte grego")}
+    assert shop.post("/api/import/reference", json=REF).json()["loaded"] is False  # dry run by default
+    assert ours() == before and shop.get("/api/foods/reference").json()["loaded"] is False
+    r = shop.post("/api/import/reference", json={**REF, "dry_run": False}).json()
+    assert r["loaded"] and r["foods"] == 23 and ours() == before
+    assert names("arroz de pato")[0] == "Arroz de pato" and names("caldo verd chourico")[0] == "Caldo verde com chouriço"
+    assert names("arroz")[0] == found["arroz"][0] and names("banana").count("Banana") == found["banana"].count("Banana")
+    assert sum(n.startswith("Arroz tipo") for n in names("arroz")[:12]) <= 4  # products keep their place on the first screen
+    assert names("iogurte grego") == found["iogurte grego"]
+    hit = shop.get("/api/foods", params={"q": "arroz de pato", "user": "Filipe"}).json()[0]
+    assert hit["id"] is None and hit["ref"] == "IS001" and hit["source"] == "insa"
+    f = shop.get("/api/foods/reference/IS001", params={"user": "Filipe"}).json()
+    assert f["id"] and "INSA" in f["credit"] and shop.get("/api/foods/reference/IS001").json()["id"] == f["id"]
+    again = shop.get("/api/foods", params={"q": "arroz de pato", "user": "Filipe"}).json()
+    assert [h["id"] for h in again if h["source"] == "insa"] == [f["id"]]  # ours now, and only once
+    shop.post("/api/nutrition/entries", json={"user": "Filipe", "day": date.today().isoformat(), "meal": "lunch",
+                                              "food_id": f["id"], "grams": 300})
+    assert shop.patch(f"/api/foods/{f['id']}", json={"kcal": 200}).json()["source"] == "custom"  # not INSA's values any more
+    assert shop.delete("/api/foods/reference").json()["loaded"] is False
+    assert names("arroz") != [] and "Arroz tipo 1" not in names("arroz") and names("iogurte grego") == found["iogurte grego"]
+    assert shop.get("/api/nutrition/day", params={"user": "Filipe"}).json()["totals"]["kcal"] == 600  # the log stays
+    assert shop.get("/api/foods/reference/IS002").status_code == 404
+    twice = {**REF, "foods": REF["foods"][:1] * 2}
+    assert shop.post("/api/import/reference", json=twice).status_code == 422
+
+
 def test_search_survives_anything_typed(shop):
     for term in ('"', "a AND", "NOT", "(", "*", "%", "'; DROP", "iogurte:", "0%", "🍕", "x" * 80, "a b c d e f g h i j", "de"):
         assert shop.get("/api/foods", params={"q": term, "user": "Filipe"}).status_code == 200, term

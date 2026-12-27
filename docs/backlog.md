@@ -11,7 +11,7 @@
 
 ## Later
 - Replace an exercise inside a workout (machine taken, do a similar one).
-- Nutrition: bulk import of food history; weekly averages; INSA food composition table as generic foods (check reuse terms); recipe portions counted in servings instead of grams; copy a recipe from the other person.
+- Nutrition: bulk import of food history; weekly averages; recipe portions counted in servings instead of grams; copy a recipe from the other person.
 - Live barcode scanning on iOS without HTTPS is impossible; keep the photo path.
 - In-app restore from `gym-snapshot.db` (today it needs host access).
 - HTTPS via Tailscale Serve, then a service worker for full offline use and faster cold start.

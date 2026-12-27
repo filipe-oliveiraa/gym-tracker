@@ -136,7 +136,12 @@ class FoodPatch(BaseModel):
     serving_label: str | None = Field(None, max_length=40)
 
 
+INSA_CREDIT = "Tabela da Composição de Alimentos. Instituto Nacional de Saúde Doutor Ricardo Jorge, I. P. - INSA."
+
+
 def food_with_usage(f, user):
+    if f["source"] == "insa":  # the publisher asks for its name wherever the values show
+        f = {**f, "credit": (foodsearch.reference_info() or {}).get("credit") or INSA_CREDIT}
     if user and not f["id"]:
         return {**f, "times": 0, "last_at": None, "last_grams": None, "favorite": False, "category": ""}
     if user:
@@ -398,6 +403,79 @@ def food_by_barcode(code: str, user: str | None = None, refresh: bool = False):
     return food_with_usage(upsert_food(f), user)
 
 
+class ReferenceFood(BaseModel):
+    code: str = Field(min_length=1, max_length=20, pattern=r"^[A-Za-z0-9._-]+$", description="Its code in the table")
+    name: str = Field(min_length=2, max_length=160)
+    categories: str = Field("", max_length=200, description="Food group, used by the search")
+    unit: Literal["g", "ml"] = "g"
+    kcal: float = Field(ge=0, le=905, description="Per 100 g of the edible part")
+    protein: float = Field(ge=0, le=100)
+    carbs: float = Field(ge=0, le=100)
+    fat: float = Field(ge=0, le=100)
+    fiber: float | None = Field(None, ge=0, le=100)
+    sugar: float | None = Field(None, ge=0, le=100)
+    salt: float | None = Field(None, ge=0, le=100)
+
+
+class ReferenceIn(BaseModel):
+    version: str = Field(max_length=40)
+    credit: str = Field(max_length=300, description="Source line shown on every food, as the publisher asks")
+    dry_run: bool = Field(True, description="Default true: validate and report only. Send false to load.")
+    foods: list[ReferenceFood] = Field(min_length=1, max_length=5000)
+
+
+class ReferenceInfo(BaseModel):
+    loaded: bool
+    version: str = ""
+    credit: str = ""
+    foods: int = 0
+
+
+class ReferenceResult(ReferenceInfo):
+    dry_run: bool
+
+
+@router.get("/api/foods/reference", tags=["Nutrition"], response_model=ReferenceInfo, summary="The reference food table in use")
+def reference_table():
+    info = foodsearch.reference_info()
+    return {"loaded": bool(info), **(info or {})}
+
+
+@router.post("/api/import/reference", tags=["Data"], response_model=ReferenceResult, summary="Load a reference food table")
+def load_reference(body: ReferenceIn):
+    """An official food table (INSA) for the search, kept in its own file on this Pi: it never touches your foods, logs or
+    training, and loading it again replaces it. A food is copied to yours only when somebody uses it. Dry run by default."""
+    codes = {f.code for f in body.foods}
+    if len(codes) != len(body.foods):
+        raise HTTPException(422, "The same code appears twice")
+    if not body.dry_run:
+        foodsearch.load_reference([f.model_dump() for f in body.foods], body.version, body.credit)
+    return {"dry_run": body.dry_run, "version": body.version, "credit": body.credit, "foods": len(body.foods),
+            "loaded": foodsearch.reference_info() is not None}
+
+
+@router.delete("/api/foods/reference", tags=["Nutrition"], response_model=ReferenceInfo, summary="Remove the reference table")
+def remove_reference():
+    """The search goes back to what it was. Foods already used stay, with their history."""
+    foodsearch.remove_reference()
+    return {"loaded": False}
+
+
+@router.get("/api/foods/reference/{code}", tags=["Nutrition"], summary="Use a food of the reference table")
+def reference_food(code: str, user: str | None = None):
+    """Your copy of it, made the first time. Later loads of the table do not change it."""
+    with _lock:
+        mine = q1("SELECT * FROM foods WHERE ref = ?", (code,))
+        if not mine:
+            f = foodsearch.by_ref(code)
+            if not f:
+                raise HTTPException(404, "Not in the reference table")
+            data = {k: f[k] for k in ("source", "ref", "name", "unit", *NUTRIENTS)} | {"updated_at": now()}
+            fid = ex(f"INSERT INTO foods({', '.join(data)}) VALUES ({', '.join('?' * len(data))})", list(data.values()))
+            mine = q1("SELECT * FROM foods WHERE id = ?", (fid,))
+    return food_with_usage(mine, user)
+
+
 @router.post("/api/foods", tags=["Nutrition"], summary="Create a food by hand")
 def create_food(body: FoodIn):
     if body.barcode and q1("SELECT id FROM foods WHERE barcode = ?", (body.barcode,)):
@@ -410,10 +488,13 @@ def create_food(body: FoodIn):
 
 @router.patch("/api/foods/{food_id}", tags=["Nutrition"], summary="Edit a food")
 def patch_food(food_id: int, body: FoodPatch):
-    if not q1("SELECT id FROM foods WHERE id = ?", (food_id,)):
+    have = q1("SELECT source FROM foods WHERE id = ?", (food_id,))
+    if not have:
         raise HTTPException(404)
     fields = body.model_dump(exclude_none=True)
     if fields:
+        if have["source"] == "insa":
+            fields["source"] = "custom"  # no longer INSA's values
         fields["updated_at"] = now()
         ex(f"UPDATE foods SET {', '.join(k + ' = ?' for k in fields)} WHERE id = ?", (*fields.values(), food_id))
     return q1("SELECT * FROM foods WHERE id = ?", (food_id,))
