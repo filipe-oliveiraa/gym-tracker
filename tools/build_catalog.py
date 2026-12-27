@@ -1,9 +1,11 @@
-"""Build the food catalogue shipped with the app: products sold in Portugal, and the popular ones of Spain.
+"""Build the food catalogue shipped with the app: products sold in Portugal, those of Spain that people scan or that
+come from chains with shops in both countries, and Lidl's own brands (one label for all of Europe).
 
 Reads the Open Food Facts database (Parquet export, licence ODbL) and writes gym/app/catalog.tsv.gz.
 Runs in GitHub Actions (.github/workflows/catalog.yaml), monthly: python tools/build_catalog.py food.parquet
 """
 import gzip
+import re
 import sys
 import unicodedata
 from collections import Counter
@@ -14,7 +16,11 @@ import duckdb
 OUT = Path(__file__).resolve().parent.parent / "gym" / "app" / "catalog.tsv.gz"
 COLUMNS = ("code", "name", "names", "brand", "brands", "quantity", "unit", "kcal", "protein", "carbs", "fat", "fiber", "sugar",
            "salt", "serving_g", "serving_label", "categories", "scans", "pt")
-MIN_SCANS_ES = 2  # Spain has ten times more products: only those people really scan
+MIN_SCANS_ES = 2  # Spain has ten times more products: only those people really scan...
+SHARED = "lidl|milbona|hacendado|mercadona|auchan|alcampo|aldi|milsani|prozis|crownfield|vemondo|alesto|freeway|pilos"  # ...or these
+MIN_SCANS_LIDL = 3  # barcodes 4056489 and 4335619, from any country
+COMPANY = re.compile(r"\b(s\.?a\.?u?|s\.?l\.?u?|s\.?r\.?l|gmbh|ltd|limited|n\.?v|belux|b\.?v|ag|lda|inc|services?|technical|trading|retail|"
+                     r"espa[nñ]a|france|europe|deutschland|danmark|poland|partners|corporation|company|confectionery|zona franca)\b", re.I)
 NUTRIENTS = {"energy-kcal": "kcal", "energy-kj": "kj", "energy": "energy", "proteins": "protein", "carbohydrates": "carbs",
              "fat": "fat", "fiber": "fiber", "sugars": "sugar", "salt": "salt"}
 
@@ -54,7 +60,7 @@ def names_of(rows, lang):
         t = clean(r["text"], 120)
         if t:
             by[r["lang"]] = t
-    first = by.get("pt") or by.get("main") or by.get(lang) or by.get("en") or by.get("es")
+    first = by.get("pt") or by.get("es") or by.get("en") or by.get("main") or by.get(lang)
     if not first:
         return None, ""
     others, seen = [], {norm(first)}
@@ -63,6 +69,17 @@ def names_of(rows, lang):
             seen.add(norm(by[k]))
             others.append(by[k])
     return first, " | ".join(others)
+
+
+def brand_of(brands):
+    """The name on the pack, not the company behind it: 'Danone' and not 'Danone Belux nv', 'Alpro' before both."""
+    plain = [b for b in brands if not COMPANY.search(b)]
+    if plain:
+        return plain[0]
+    if not brands:
+        return ""
+    short = re.split(r"[(.,]", COMPANY.sub("|", brands[0]))[0].split("|")[0].strip(" -/&")
+    return short if len(short) > 2 else brands[0]
 
 
 def main(path):
@@ -75,7 +92,9 @@ def main(path):
         FROM read_parquet('{path}')
         WHERE NOT coalesce(obsolete, false) AND length(code) BETWEEN 8 AND 14
           AND (list_contains(countries_tags, 'en:portugal') OR code LIKE '560%'
-               OR (list_contains(countries_tags, 'en:spain') AND coalesce(unique_scans_n, 0) >= {MIN_SCANS_ES}))""")
+               OR (list_contains(countries_tags, 'en:spain')
+                   AND (coalesce(unique_scans_n, 0) >= {MIN_SCANS_ES} OR regexp_matches(lower(coalesce(brands, '')), '{SHARED}')))
+               OR ((code LIKE '4056489%' OR code LIKE '4335619%') AND coalesce(unique_scans_n, 0) >= {MIN_SCANS_LIDL}))""")
     cols = [d[0] for d in cur.description]
     out, stats = [], Counter()
     while batch := cur.fetchmany(5000):
@@ -84,7 +103,7 @@ def main(path):
             stats["seen"] += 1
             n = nutrition(r["nutriments"])
             name, others = names_of(r["product_name"], r["lang"])
-            if not n or not name or len(name) < 2:
+            if not n or not name or sum(c.isalpha() for c in name) < 2:
                 stats["no nutrition" if not n else "no name"] += 1
                 continue
             brands = [clean(b, 60) for b in (r["brands"] or "").split(",") if b.strip()]
@@ -98,10 +117,15 @@ def main(path):
             stats["pt" if r["pt"] else "es"] += 1
             for m in (1, 2, 3, 5, 10):
                 stats[f"{'pt' if r['pt'] else 'es'} scans>={m}"] += r["scans"] >= m
-            out.append((r["code"], name, others, brands[0] if brands else "", ", ".join(brands[1:4]), clean(r["quantity"], 24),
+            out.append((r["code"], name, others, brand_of(brands), ", ".join(brands[:4]), clean(r["quantity"], 24),
                         "ml" if (r["product_quantity_unit"] or "").lower() == "ml" else "g", *values,
                         f"{serving:g}" if 0 < serving <= 2000 else "",
                         clean(r["serving_size"], 40) if serving else "", ", ".join(cats), r["scans"], int(r["pt"])))
+    # One spelling per brand, the most used one: Lidl, not LIDL here and lidl there
+    spelling = {}
+    for b, _ in Counter(r[3] for r in out if r[3]).most_common():
+        spelling.setdefault(norm(b), b.title() if b.isupper() and len(b) > 5 else b)
+    out = [(*r[:3], spelling.get(norm(r[3]), r[3]), *r[4:]) for r in out]
     out.sort(key=lambda r: r[0])
     OUT.parent.mkdir(exist_ok=True)
     text = "\n".join("\t".join(str(v).replace("\t", " ") for v in r) for r in [COLUMNS, *out]) + "\n"

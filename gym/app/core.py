@@ -144,12 +144,6 @@ def snapshot(label: str) -> str:
     return path.name
 
 
-def norm(text):
-    """Lowercase, accents removed: 'Maçã' and 'maca' match."""
-    import unicodedata
-    return "".join(c for c in unicodedata.normalize("NFKD", (text or "").lower()) if not unicodedata.combining(c))
-
-
 def setting(user, key, default=None):
     """A per-person setting from `user_settings` (cardio goal, weight goal rate, ...)."""
     r = q1("SELECT value FROM user_settings WHERE user = ? AND key = ?", (user, key))

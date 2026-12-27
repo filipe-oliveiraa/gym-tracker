@@ -8,7 +8,8 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .core import VERSION, _lock, check_user, ex, norm, now, q, q1
+from .core import VERSION, _lock, check_user, ex, now, q, q1
+from .text import norm
 
 router = APIRouter()
 
