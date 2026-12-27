@@ -1,16 +1,19 @@
 name: Food catalogue
 
-# Rebuilds the food catalogue (products of Portugal and Spain) from Open Food Facts and commits it.
-# It ships with the next release: a "chore:" commit does not make one by itself.
+# Rebuilds the food catalogue (products of Portugal and Spain) from Open Food Facts once a month. When it changed, the
+# scheduled run commits it as a "fix:" and starts CI, which releases it: Home Assistant then shows an update.
+# Runs caused by editing the builder only commit the file; it ships with whatever is being worked on.
 on:
   schedule:
     - cron: "23 4 3 * *"
   workflow_dispatch:
   push:
+    branches-ignore: [main]
     paths: [tools/build_catalog.py, .github/workflows/catalog.yaml]
 
 permissions:
   contents: write
+  actions: write  # to start CI: a push made with the workflow token does not
 
 concurrency:
   group: catalog-${{ github.ref }}
@@ -35,10 +38,15 @@ jobs:
       - name: Build
         run: pip install -q duckdb==1.4.3 && python tools/build_catalog.py /tmp/food.parquet /tmp/products.csv.gz
       - name: Commit when it changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONTHLY: ${{ github.event_name != 'push' && github.ref == 'refs/heads/main' }}
         run: |
           git add gym/app/catalog.tsv.gz
           git diff --cached --quiet && { echo "No change"; exit 0; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -q -m "chore: refresh the food catalogue"
+          kind=chore; [ "$MONTHLY" = true ] && kind=fix
+          git commit -q -m "$kind: refresh the food catalogue"
           git pull -q --rebase && git push -q
+          if [ "$MONTHLY" = true ]; then gh workflow run ci.yaml --ref main; fi

@@ -84,7 +84,9 @@ def main():
     ap.add_argument("--shots")
     args = ap.parse_args()
     port, data = free_port(), tempfile.mkdtemp()
-    env = {**os.environ, "DATA_DIR": data, "GYM_USERS": "Filipe,Sofia"}
+    catalog = str(Path(data) / "catalog.db")
+    subprocess.run([sys.executable, "-m", "app.foodsearch", "build", catalog], cwd=ROOT / "gym", check=True)
+    env = {**os.environ, "DATA_DIR": data, "GYM_USERS": "Filipe,Sofia", "CATALOG_DB": catalog}
     server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", str(port)],
                               cwd=ROOT / "gym", env=env)
     # Use the machine's LAN address, not localhost: like a phone on plain HTTP over Tailscale, this is not a
@@ -330,10 +332,29 @@ def main():
             page.locator('#tabs a[data-tab="food"]').click()
             expect(page.locator(".goal-cta")).to_be_visible()                 # no goals yet: clear call to action
             page.get_by_role("button", name="Scan or add food").click()
-            page.locator("#fq").fill("zzzz")
-            expect(page.get_by_role("button", name='Search Open Food Facts for "zzzz"')).to_be_visible()
+            page.locator("#fq").fill("qqzzqq")
+            expect(page.locator("#fl")).to_contain_text('Nothing found for "qqzzqq"')
             with page.expect_request(lambda r: "online=true" in r.url):
-                page.locator("#fq").press("Enter")                            # keyboard Search key = online search
+                page.locator("#fq").press("Enter")                            # little found here: look online
+            # The catalogue on the Pi: brand and name together, a typo, and results in sight above the iPhone keyboard
+            # (793 px of page, 291 of keyboard, 68 of the glass bar iOS 26 floats over the page)
+            page.set_viewport_size({"width": 393, "height": 793})
+            page.wait_for_timeout(300)                                        # the resize resets both, so set them after
+            page.evaluate("document.documentElement.style.cssText = '--kb: 291px; --glass: 68px'")
+            page.evaluate("document.documentElement.classList.add('typing')")
+            page.locator("#fq").fill("iogrute grego")
+            expect(page.locator(".hit").first).to_contain_text("Iogurte grego")
+            page.locator("#fq").fill("milbona high protein natural")
+            expect(page.locator(".hit").first).to_contain_text("Milbona, 125 g")
+            third = page.locator(".hit").nth(2).bounding_box()
+            assert third["y"] + third["height"] <= 793 - 291 - 68, f"fewer than 3 results in sight while typing: {third}"
+            shot("food-search")
+            page.evaluate("document.documentElement.style.cssText = ''")
+            page.evaluate("document.documentElement.classList.remove('typing')")
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.locator(".hit .pick").first.click()                          # copied to our foods, portion = the pack
+            expect(page.locator(".sheet #fg")).to_have_value("125")
+            page.locator(".sheet").get_by_role("button", name="Back").click()
             page.locator("#fq").fill("")
             page.get_by_role("button", name="Scan", exact=True).click()
             expect(page.locator(".sheet")).to_contain_text("The camera needs the secure address")   # plain HTTP here

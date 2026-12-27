@@ -71,3 +71,6 @@ ruff check gym tests tools && for f in gym/app/static/*.js; do node --check $f; 
 | [CLAUDE.md](CLAUDE.md) | Playbook for changing and releasing it |
 
 The Home Assistant side (Tailscale, backups, the rest of the house) is in the `ha-config` repo.
+
+## Data
+The food catalogue (`gym/app/catalog.tsv.gz`) is made from [Open Food Facts](https://world.openfoodfacts.org), (c) Open Food Facts contributors, under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).

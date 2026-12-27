@@ -1,0 +1,66 @@
+# What people type -> what must be among the first results. Columns: search, how many results to look at, a word (or a|b)
+# that must be in name + brand of one of them, optional second word in the same result. Add a line when a search disappoints.
+milbona high protein natural	1	high protein natural	milbona
+high protein natural milbona	1	high protein natural	milbona
+high protein natural	3	high protein natural	milbona
+iogurte proteico milbona	4	protein	milbona
+lidl high protein	5	protein	lidl|milbona
+yopro morango	3	morango	danone|yopro
+yo pro morango	3	morango	danone|yopro
+yorpo	3	yopro
+iogrute grego	3	iogurte grego
+iogurte	3	iogurte natural
+yogur griego hacendado	3	grieg|greg	hacendado|mercadona
+skyr continente	3	skyr	continente
+skyr	3	skyr
+pao de forma	3	pao de forma
+pão bimbo	3	pao	bimbo
+pao bimbo integral	4	integral	bimbo
+peito de frango	2	peito de frango
+peitofrango	2	peito de frango
+chicken breast	3	peito de frango|chicken breast
+banana	1	banana
+bananas	2	banana
+ovos	1	ovo
+clara de ovo	3	clara
+leite meio gordo	2	leite meio
+leite sem lactose mimosa	3	lactose	mimosa
+leite de amendoa	3	bebida de amendoa|leite de amendoa
+atum bom petisco	3	atum	bom petisco
+atum em agua	3	atum
+manteiga de amendoim	2	manteiga de amendoim
+peanut butter prozis	2	peanut butter	prozis
+whey prozis	3	whey	prozis
+barra proteina prozis	4	protein|barra	prozis
+queijo fresco	3	queijo fresco
+queijo flamengo fatias	2	queijo flamengo fatias
+cottage	3	cottage
+cotage	3	cottage
+quark morango	3	quark
+arroz	2	arroz
+arroz basmati	2	arroz basmati
+esparguete	2	esparguete
+flocos de aveia continente	3	flocos de aveia	continente
+coca cola zero	3	zero	coca
+nutella	2	nutella
+chocolate 85	4	85
+bolacha maria	2	bolacha maria
+tortitas de arroz	3	tortitas
+hummus	3	hummus
+tofu	3	tofu
+bebida de soja	3	bebida de soja
+salmao fumado	3	salmao fumado
+fiambre de peru	3	fiambre
+queijo fresco batido	3	queijo fresco batido
+gelatina zero	3	gelatina zero
+pudim proteina continente	3	pudim	continente
+kefir	3	kefir
+grao de bico	3	grao
+feijao preto	3	feijao preto
+monster	3	monster
+ketchup heinz	2	ketchup	heinz
+azeite	2	azeite
+pastel de nata	3	pastel de nata
+tremocos	3	tremocos
+requeijao	3	requeijao
+alheira	3	alheira

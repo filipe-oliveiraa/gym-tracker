@@ -160,7 +160,7 @@ def words_of(text):
 def stem(w):
     """Plural and gender off, enough for Portuguese and Spanish: 'proteica' and 'proteicos' share 'proteic'."""
     if len(w) < 5:
-        return w
+        return w[:-1] if len(w) == 4 and w.endswith("s") else w
     s = w[:-1] if w.endswith("s") else w
     return s[:-1] if len(s) >= 5 and s[-1] in "aeo" else s
 
@@ -244,6 +244,7 @@ def as_food(r):
     return {"id": None, "source": "catalog", "barcode": r["code"], "aliases": "", **{k: r[k] for k in keep}}
 
 
+@lru_cache(maxsize=4000)
 def by_barcode(code):
     con = catalog()
     r = con and con.execute("SELECT * FROM products WHERE code IN (?, ?)", (code, code.zfill(13))).fetchone()
@@ -293,17 +294,18 @@ def split_word(w):
     return list(best[1:]) if best else None
 
 
-def understand(term):
-    """Search words, typos fixed and joined words split. Short filler words ('de', '0') are kept apart: they help
-    ranking but never exclude a food."""
+def understand(term, ours=frozenset()):
+    """Search words, typos fixed and joined words split. `ours` are the words of the household's own foods, which are
+    right by definition. Short filler words ('de', '0') are kept apart: they help ranking but never exclude a food."""
     words, filler = [], []
     for w in words_of(term)[:8]:
         if w in STOP or len(w) == 1:
             filler.append(w)
-        elif not catalog() or w in _SYN or known(stem(w)):
+        elif not catalog() or w in _SYN or known(stem(w)) or any(t.startswith(stem(w)) for t in ours):
             words.append(w)
         else:
-            words += split_word(w) or [correct(w) or w]
+            near = min(((distance(w, t, typo_limit(w)), t) for t in ours), default=(9, ""))
+            words += [near[1]] if near[0] <= typo_limit(w) else split_word(w) or [correct(w) or w]
     return words, filler
 
 
@@ -367,20 +369,24 @@ def word_match(w, fields):
         return 0.7
     if len(w) >= 3 and w in hay:
         return 0.75
-    limit = typo_limit(w)
+    limit = 0 if catalog() else typo_limit(w)  # with the catalogue, `understand` has already fixed the typos
     if limit and any(distance(w, t, limit) <= limit or distance(w, t[:len(w)], limit) <= limit for t in names | brand):
         return 0.6
     return 0.0
 
 
+@lru_cache(maxsize=8000)
+def fields_of(name, other_names, brands, categories):
+    name_words, brand = words_of(name), frozenset(words_of(brands))
+    names = frozenset([*name_words, *words_of(other_names)])
+    return name_words, (names, brand, frozenset(words_of(categories)), "".join(name_words) + " " + "".join(sorted(brand)))
+
+
 def score(food, words, filler, typed):
     """(points, share of the typed words it matches). Same scale for household foods and catalogue products."""
-    name_words = words_of(food["name"])
-    brand = set(words_of(f"{food['brand'] or ''} {food.get('brands') or ''}"))
-    names = {*name_words, *words_of(f"{food.get('names') or ''} {food['aliases'] or ''}")}
-    cats = set(words_of(food.get("categories") or ""))
-    hay = "".join(name_words) + " " + "".join(sorted(brand))
-    fields = (names, brand, cats, hay)
+    name_words, fields = fields_of(food["name"], f"{food.get('names') or ''} {food['aliases'] or ''}",
+                                   f"{food['brand'] or ''} {food.get('brands') or ''}", food.get("categories") or "")
+    brand, hay = fields[1], fields[3]
     marks = [word_match(w, fields) for w in words]
     joined = "".join(words)
     if len(joined) >= 4 and min(marks, default=0) < 0.9 and joined in hay:
@@ -394,8 +400,10 @@ def score(food, words, filler, typed):
     core = [w for w in name_words if w not in STOP and w not in brand] or name_words
     if all(w in brand for w in name_words):
         points -= 0 if rest == name_words and len(brand) == len(name_words) else 15  # 'Milbona' by Milbona says nothing
-    elif rest and [stem(w) for w in core] == [stem(w) for w in rest] or name_words == typed:
+    elif rest and core == rest or name_words == typed:
         points += 60
+    elif rest and [stem(w) for w in core] == [stem(w) for w in rest]:
+        points += 48
     elif rest and core[:len(rest)] == rest:
         points += 35
     elif rest and all(w in name_words for w in rest):
@@ -409,7 +417,9 @@ def score(food, words, filler, typed):
 def rank(term, household, limit=30):
     """Best foods for a search. `household` are rows of `foods` with `uses`, `favorite` and `online` (just found online)."""
     typed = words_of(term)
-    words, filler = understand(term)
+    ours = {w for f in household if f["source"] in ("custom", "recipe") or f["uses"]
+            for w in (*words_of(f["name"]), *words_of(f["brand"] or "")) if len(w) > 2}
+    words, filler = understand(term, ours)
     if not words:
         words, filler = filler, []
     if not words:
@@ -427,19 +437,17 @@ def rank(term, household, limit=30):
         info = by_barcode(f["barcode"]) if con and f["barcode"] and f["source"] == "off" else None
         if info:
             f = {**f, **{k: info[k] for k in ("names", "brands", "quantity", "categories")}}
-        known_food = f["uses"] or f["favorite"] or f["source"] in ("custom", "recipe")
+            if not f["uses"] and not f["favorite"]:
+                f["brand"] = info["brand"] or f["brand"]  # the catalogue tidies brand names up
         bonus = info["pop"] if info else 12 if (f["barcode"] or "").startswith("560") else 0
         bonus += {"generic": 75, "custom": 60, "recipe": 70}.get(f["source"], 0)
-        bonus += (40 if f["favorite"] else 0) + min(f["uses"] * 20, 80)  # habits win after a few uses
-        if not known_food and f["source"] == "off" and f["protein"] == 0 and f["carbs"] == 0 and f["fat"] == 0 and f["kcal"] > 5:
-            bonus -= 40  # an entry without its label
+        bonus += (40 if f["favorite"] else 0) + (min(30 + f["uses"] * 20, 110) if f["uses"] else 0)  # habits win
         if f["barcode"]:
             mine.add(f["barcode"].zfill(13))
         add(f, bonus, 0 if f.get("online") else 0.5)
-    for v in ([words] if con else []):
-        for f in candidates(v):
-            if f["barcode"].zfill(13) not in mine:
-                add(f, f["pop"])
+    for f in candidates(words):
+        if f["barcode"].zfill(13) not in mine:
+            add(f, f["pop"])
     scored.sort(key=lambda x: -x[0])
     # The same product in several pack sizes, or typed in twice, shows once: the best placed one
     out, seen = [], []

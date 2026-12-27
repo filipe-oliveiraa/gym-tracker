@@ -76,8 +76,8 @@ The app's HTTP API. The browser app uses it, and so can scripts and Claude. The 
 ### Nutrition
 | Method and path | Does |
 |---|---|
-| `GET /api/foods?q=&user=&online=false` | No `q`: that person's foods, most recent first, with `times`, `last_grams`. With `q`: local matches (name or brand). `online=true` also searches Open Food Facts and caches the hits (upstream limit 10 searches/minute: only on an explicit tap) |
-| `GET /api/foods/barcode/{code}?user=&refresh=false` | Local cache, then Open Food Facts. 404 unknown or without nutrition data, 502 when Open Food Facts cannot be reached and nothing is cached |
+| `GET /api/foods?q=&user=&online=false&limit=30` | No `q`: that person's foods, most recent first, with `times`, `last_grams`. With `q`: your foods and the built-in catalogue in one ranking (accents, plurals, typos, brand and name in any order, PT/ES/EN). `match` (0 to 1) says how much of the search fits. A catalogue product has `id` null, `source` `catalog` and a `barcode`: fetch it by barcode to get an `id` before logging it. `online=true` also searches Open Food Facts and caches the hits (upstream limit 10 searches/minute; the Pi keeps to 8 and remembers a term for an hour) |
+| `GET /api/foods/barcode/{code}?user=&refresh=false` | Your foods, then the built-in catalogue, then Open Food Facts. The product is saved in your foods. 404 unknown or without nutrition data, 502 when Open Food Facts cannot be reached and nothing is known |
 | `POST /api/foods` | Hand-made food (per 100 g or ml): `name`, `kcal` required; `protein`, `carbs`, `fat`, `fiber`, `sugar`, `salt`, `serving_g`, `serving_label`, `unit`, `barcode` optional. 409 if the barcode exists |
 | `PATCH /api/foods/{id}` | Edit a food (Open Food Facts refreshes never overwrite hand-made foods) |
 | `GET /api/nutrition/day?user=&day=YYYY-MM-DD` | Entries by meal with scaled nutrients, totals, goals |

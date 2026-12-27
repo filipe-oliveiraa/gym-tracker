@@ -20,8 +20,8 @@ MIN_SCANS_ES = 2  # Spain has ten times more products: only those people really 
 # ...or these, sold on both sides of the border
 SHARED = "lidl|milbona|hacendado|mercadona|auchan|alcampo|aldi|milsani|prozis|crownfield|vemondo|alesto|pilos"
 MIN_SCANS_LIDL = 3  # barcodes 4056489 and 4335619, from any country
-COMPANY = re.compile(r"\b(s\.?a\.?u?|s\.?l\.?u?|s\.?r\.?l|s\.?p\.?a|gmbh|ltd|limited|n\.?v|belux|b\.?v|ag|lda|inc|services?|technical|"
-                     r"trading|retail|espa[nñ]a|france|europe|deutschland|danmark|poland|netherlands|partners|corporation|company|"
+COMPANY = re.compile(r"\b(s\.?a\.?u?|s\.?l\.?u?|s\.?r\.?l|s\.?p\.?a|gmbh|ltd|limited|n\.?v|belux|b\.?v|ag|lda|inc|services?|"
+                     r"technical|trading|retail|espa[nñ]a|france|europe|deutschland|danmark|poland|netherlands|partners|corporation|company|"
                      r"centros comerciales|confectionery|zona franca)\b", re.I)
 NUTRIENTS = {"energy-kcal": "kcal", "energy-kj": "kj", "energy": "energy", "proteins": "protein", "carbohydrates": "carbs",
              "fat": "fat", "fiber": "fiber", "sugars": "sugar", "salt": "salt"}
@@ -33,6 +33,21 @@ def norm(s):
 
 def clean(s, limit):
     return " ".join(str(s or "").replace("&quot;", '"').replace("&amp;", "&").split())[:limit]
+
+
+def tidy(name):
+    """No shouting and no lower case start: 'HIGH PROTEIN' -> 'High protein', 'queijo limiano' -> 'Queijo limiano'."""
+    if name.isupper() and len(name) > 5:
+        return name.capitalize()
+    return name[0].upper() + name[1:] if name.islower() else name
+
+
+def pack_size(s):
+    """'200gram' and '200 grams' -> '200 g'; nothing when the unit is unknown."""
+    s = re.sub(r"(\d) ?(grams?|gramm|gr|gramls|g)\b\.?", r"\1 g", clean(s, 40), flags=re.I)
+    units = {"ml": "ml", "cl": "cl", "l": "L", "kg": "kg"}
+    s = re.sub(r"(\d) ?(ml|cl|l|kg)\b", lambda m: f"{m[1]} {units[m[2].lower()]}", s, flags=re.I)
+    return "" if "unknown" in s else s[:28].strip()
 
 
 def nutrition(rows):
@@ -70,7 +85,7 @@ def names_of(rows, lang):
         if by.get(k) and norm(by[k]) not in seen:
             seen.add(norm(by[k]))
             others.append(by[k])
-    return first, " | ".join(others)
+    return tidy(first), " | ".join(others)
 
 
 def brand_of(brands):
@@ -114,7 +129,8 @@ def main(parquet, csv):
         FROM (SELECT *, coalesce(unique_scans_n, 0) AS scans FROM read_parquet('{parquet}') WHERE NOT coalesce(obsolete, false))
         WHERE {wanted(lambda c: f"list_contains(countries_tags, 'en:{c}')")}
         UNION ALL BY NAME
-        SELECT * EXCLUDE (countries_tags), coalesce(countries_tags, '') LIKE '%en:portugal%' OR code LIKE '560%' AS pt FROM extra""")
+        SELECT * EXCLUDE (countries_tags), coalesce(countries_tags, '') LIKE '%en:portugal%' OR code LIKE '560%' AS pt
+        FROM extra""")
     cols = [d[0] for d in cur.description]
     out, stats = [], Counter()
     while batch := cur.fetchmany(5000):
@@ -133,7 +149,7 @@ def main(parquet, csv):
             except ValueError:
                 serving = 0
             label = clean(r["serving_size"], 40)
-            pack = re.fullmatch(r"(\d{2,3}) ?(g|gr|gram|grams|ml)", clean(r["quantity"], 24).lower())
+            pack = re.fullmatch(r"(\d{2,3}) ?(g|gr|gram|grams|ml)", pack_size(r["quantity"]).lower())
             if not 0 < serving <= 2000:
                 serving, label = 0, ""
                 if pack and 20 <= int(pack[1]) <= 250:  # one yogurt, one can: people eat the pack
@@ -143,14 +159,14 @@ def main(parquet, csv):
             stats["pt" if r["pt"] else "es"] += 1
             for m in (1, 2, 3, 5, 10):
                 stats[f"{'pt' if r['pt'] else 'es'} scans>={m}"] += r["scans"] >= m
-            out.append((r["code"], name, others, brand_of(brands), ", ".join(brands[:4]), clean(r["quantity"], 24),
+            out.append((r["code"], name, others, brand_of(brands), ", ".join(brands[:4]), pack_size(r["quantity"]),
                         "ml" if (r["product_quantity_unit"] or "").lower() == "ml" else "g", *values,
                         f"{serving:g}" if serving else "",
                         label, ", ".join(cats), r["scans"], int(r["pt"])))
     # One spelling per brand, the most used one: Lidl, not LIDL here and lidl there
     spelling = {}
     for b, _ in Counter(r[3] for r in out if r[3]).most_common():
-        spelling.setdefault(norm(b), b.title() if b.isupper() and len(b) > 5 else b)
+        spelling.setdefault(norm(b), b.title() if b.islower() or b.isupper() and len(b) > 5 else b)
     out = [(*r[:3], spelling.get(norm(r[3]), r[3]), *r[4:]) for r in out]
     out.sort(key=lambda r: r[0])
     OUT.parent.mkdir(exist_ok=True)

@@ -17,7 +17,32 @@ def fresh_app():
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("GYM_USERS", "Filipe,Sofia")
+    monkeypatch.setenv("CATALOG_DB", str(tmp_path / "no-catalogue.db"))
     return TestClient(fresh_app().app)
+
+
+@pytest.fixture(scope="session")
+def catalog_file(tmp_path_factory):
+    """The real food catalogue, built once like the image does."""
+    from app import foodsearch
+    path = tmp_path_factory.mktemp("catalog") / "catalog.db"
+    assert foodsearch.build(path) > 50000
+    return path
+
+
+@pytest.fixture()
+def shop(tmp_path, monkeypatch, catalog_file):
+    """The app with the real catalogue, and no internet."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("GYM_USERS", "Filipe,Sofia")
+    monkeypatch.setenv("CATALOG_DB", str(catalog_file))
+    c = TestClient(fresh_app().app)
+    from app import nutrition
+
+    def offline(url):
+        raise OSError("offline")
+    monkeypatch.setattr(nutrition, "off_get_json", offline)
+    return c
 
 
 def ex_id(c, name):
@@ -332,7 +357,8 @@ def off(client, monkeypatch):
         if "search.openfoodfacts.org/search" in url:
             return {"hits": [{**OFF_YOGURT["product"], "brands": ["xx:marca-x"]},
                                  {"code": "123456789", "product_name": "No nutrition", "nutriments": {}},
-                                 {"code": "5609999999999", "product_name": "Leite meio gordo", "product_quantity_unit": "ml",
+                                 {"code": "5609999999999", "product_name": "Leite meio gordo", "brands": ["xx:marca-y"],
+                                  "product_quantity_unit": "ml",
                                   "nutriments": {"energy_100g": 196.6, "proteins_100g": 3.2, "carbohydrates_100g": 4.8,
                                                  "fat_100g": 1.6}}]}
         if "product/" in url:
@@ -942,7 +968,7 @@ def test_module_dependencies_point_down():
     import ast
     from pathlib import Path
     app_dir = Path(__file__).resolve().parent.parent / "gym" / "app"
-    layer = {"generic_foods": -1, "db": 0, "core": 1, "training": 2, "main": 4}  # generic_foods is plain data
+    layer = {"generic_foods": -1, "text": -1, "foodsearch": 0, "db": 0, "core": 1, "training": 2, "main": 4}
     routers = {"exercises", "routines", "workouts", "progress", "data", "nutrition", "body", "cardio", "rest", "system"}
     allowed_router_links = {("data", "routines")}
     for path in app_dir.glob("*.py"):
@@ -961,6 +987,57 @@ def test_module_dependencies_point_down():
                     else:
                         assert tl is not None and tl < level, f"{mod} (layer {level}) imports {t} (layer {tl})"
 
+
+
+def test_search_quality(shop):
+    """Real searches against the real catalogue: tests/search_golden.tsv."""
+    from pathlib import Path
+
+    from app.text import norm
+    bad, cases = [], 0
+    for line in Path(__file__).with_name("search_golden.tsv").read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        cases += 1
+        term, top, *wants = line.split("\t")
+        hits = shop.get("/api/foods", params={"q": term, "user": "Filipe", "limit": int(top)}).json()
+        texts = [norm(f"{h['name']} {h['brand']}").replace("-", " ") for h in hits]
+        if not any(all(any(w in x for w in want.split("|")) for want in wants) for x in texts):
+            bad.append(f"{term}: {texts}")
+    assert cases > 60 and not bad, "\n".join(bad)
+
+
+def test_search_as_you_type_is_fast(shop):
+    import time
+    for term in ("iogurte grego", "chocolate", "high protein"):
+        for end in range(3, len(term) + 1):
+            start = time.perf_counter()
+            assert shop.get("/api/foods", params={"q": term[:end], "user": "Filipe"}).json(), term[:end]
+            assert time.perf_counter() - start < 0.6, term[:end]  # a slow CI machine; about 0.02 s in practice
+
+
+def test_catalogue_product_becomes_ours_when_used(shop):
+    hit = shop.get("/api/foods", params={"q": "milbona high protein natural", "user": "Filipe"}).json()[0]
+    assert hit["id"] is None and hit["source"] == "catalog" and hit["barcode"] == "4335619076464" and hit["match"] == 1
+    assert hit["serving_g"] == 125 and shop.get("/api/foods", params={"user": "Filipe"}).json() == []
+    f = shop.get("/api/foods/barcode/4335619076464", params={"user": "Filipe"}).json()  # works offline
+    assert f["id"] and f["kcal"] == 53 and f["protein"] == 10
+    assert shop.post("/api/nutrition/entries", json={"user": "Filipe", "day": date.today().isoformat(), "meal": "snack",
+                                                    "food_id": f["id"], "grams": 125}).status_code == 200
+    again = shop.get("/api/foods", params={"q": "high protein", "user": "Filipe"}).json()
+    assert again[0]["id"] == f["id"] and again[0]["times"] == 1 and again[0]["quantity"] == "125 g"  # what you eat goes first
+    assert sum(h["barcode"] == "4335619076464" for h in again) == 1  # and shows once
+
+
+def test_own_foods_win_and_their_words_are_never_corrected(shop):
+    shop.post("/api/foods", json={"name": "Bolo da Tixa", "kcal": 350, "user": "Filipe"})
+    for term in ("tixa", "bolo tixa", "bolo tixq"):
+        assert shop.get("/api/foods", params={"q": term, "user": "Filipe"}).json()[0]["name"] == "Bolo da Tixa", term
+
+
+def test_search_survives_anything_typed(shop):
+    for term in ('"', "a AND", "NOT", "(", "*", "%", "'; DROP", "iogurte:", "0%", "🍕", "x" * 80, "a b c d e f g h i j", "de"):
+        assert shop.get("/api/foods", params={"q": term, "user": "Filipe"}).status_code == 200, term
 
 
 def test_online_search_matches_brand_and_name(client, monkeypatch):
