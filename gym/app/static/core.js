@@ -348,18 +348,44 @@ function plateSheet(weight, perSide = false) {
 
 // The keyboard covers the bottom of the page on iPhone, and iOS 26 floats a 68 px glass bar over the page above it that
 // visualViewport does not report. Sheets with a list under a search field leave that much room (--kb, --glass).
+// While the page bounces under a finger, iOS 26 reports offsets below zero (WebKit 297779). Taken as they come, the
+// sheet shrinks to a strip and stays there.
+const keyboardHeight = (inner, v) => { const kb = Math.max(0, inner - v.height); return kb - Math.min(kb, Math.max(0, v.offsetTop)); };
 if (window.visualViewport) {
   const ios = !!window.CSS?.supports?.("-webkit-touch-callout", "none");
   const fit = () => {
     const v = window.visualViewport, st = document.documentElement.style;
-    const kb = Math.max(0, window.innerHeight - v.height - v.offsetTop);
+    const kb = keyboardHeight(window.innerHeight, v);
     st.setProperty("--kb", `${kb}px`);
     document.documentElement.classList.toggle("typing", kb > 100);
     st.setProperty("--glass", ios && kb > 100 ? "68px" : "0px");
   };
   window.visualViewport.addEventListener("resize", fit);
   window.visualViewport.addEventListener("scroll", fit);
+  // The last event of a bounce can go missing: look again while somebody types, and when a finger leaves
+  let timer = 0;
+  document.addEventListener("focusin", () => {
+    clearInterval(timer);
+    timer = setInterval(() => { fit(); if (!document.activeElement?.matches("input, textarea")) clearInterval(timer); }, 300);
+  });
+  document.addEventListener("touchend", () => setTimeout(fit, 350), { passive: true });
   fit();
+}
+
+// Dragging a sheet puts the keyboard away, as in iPhone apps: what is below it comes into view. A drag that has nothing to
+// scroll is stopped, or iOS moves the whole page behind the sheet instead.
+{
+  const sh = $("#sheet");
+  let x = 0, y = 0;
+  sh.addEventListener("touchstart", (ev) => { x = ev.touches[0].clientX; y = ev.touches[0].clientY; }, { passive: true });
+  sh.addEventListener("touchmove", (ev) => {
+    const dx = ev.touches[0].clientX - x, dy = ev.touches[0].clientY - y, on = document.activeElement;
+    if (ev.touches.length > 1 || Math.abs(dy) <= Math.abs(dx)) return;   // pinching, or a row of chips
+    if (Math.abs(dy) > 10 && on !== ev.target && on?.matches("input, textarea")) on.blur();
+    const body = $(".sheet-body", sh);
+    const room = body?.contains(ev.target) && (dy > 0 ? body.scrollTop > 0 : body.scrollTop + body.clientHeight < body.scrollHeight - 1);
+    if (!room && ev.cancelable) ev.preventDefault();
+  }, { passive: false });
 }
 
 // The scrolling element (see #page in style.css). iOS may leave the document itself a few pixels off after the keyboard

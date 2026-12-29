@@ -78,6 +78,26 @@ def live_scan_check(port, data, chrome):
         browser.close()
 
 
+# An iPhone 15 on iOS 26 as measured on a real one: 291 px of keyboard, and a glass bar of 68 px that floats above it
+IPHONE = """const has = CSS.supports.bind(CSS); CSS.supports = (...a) => a[0] === "-webkit-touch-callout" || has(...a);
+window.keyboard = (open, bounce = 0) => {
+  const v = visualViewport, set = (k, get) => Object.defineProperty(v, k, { configurable: true, get });
+  delete v.height; delete v.offsetTop;
+  if (open) { set("height", () => innerHeight - 291); set("offsetTop", () => bounce); }
+  v.dispatchEvent(new Event(bounce ? "scroll" : "resize"));
+};"""
+
+
+def drag(page, x, y, dy):
+    """A finger, slowly, so that touchmove runs as on a phone."""
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    for i in range(1, 11):
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": y + dy * i / 10}]})
+        page.wait_for_timeout(16)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--chrome")
@@ -103,6 +123,7 @@ def main():
         with sync_playwright() as p:
             browser = p.chromium.launch(**({"executable_path": args.chrome} if args.chrome else {}))
             ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+            ctx.add_init_script(IPHONE)
             page = ctx.new_page()
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
@@ -352,8 +373,7 @@ def main():
             # (793 px of page, 291 of keyboard, 68 of the glass bar iOS 26 floats over the page)
             page.set_viewport_size({"width": 393, "height": 793})
             page.wait_for_timeout(300)                                        # the resize resets both, so set them after
-            page.evaluate("document.documentElement.style.cssText = '--kb: 291px; --glass: 68px'")
-            page.evaluate("document.documentElement.classList.add('typing')")
+            page.evaluate("keyboard(true)")
             page.locator("#fq").fill("iogrute grego")
             expect(page.locator(".hit").first).to_contain_text("Iogurte grego")
             page.locator("#fq").fill("milbona high protein natural")
@@ -361,8 +381,13 @@ def main():
             third = page.locator(".hit").nth(2).bounding_box()
             assert third["y"] + third["height"] <= 793 - 291 - 68, f"fewer than 3 results in sight while typing: {third}"
             shot("food-search")
-            page.evaluate("document.documentElement.style.cssText = ''")
-            page.evaluate("document.documentElement.classList.remove('typing')")
+            # The page bounces under a finger and reports nonsense: the room for the keyboard stays. Dragging puts it away
+            page.evaluate("keyboard(true, -212)")
+            assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--kb')") == "291px"
+            page.locator("#fq").focus()
+            drag(page, 200, 420, -80)
+            assert page.evaluate("document.activeElement.tagName") != "INPUT", "the keyboard stays open"
+            page.evaluate("keyboard(false)")
             page.set_viewport_size({"width": 390, "height": 844})
             page.locator(".hit .pick").first.click()                          # copied to our foods, portion = the pack
             expect(page.locator(".sheet #fg")).to_have_value("125")

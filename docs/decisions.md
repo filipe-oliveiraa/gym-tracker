@@ -128,3 +128,6 @@ The repo is public, so the add-on options start empty instead of listing the peo
 
 ## Only the content scrolls, never the page (Dec 2026)
 iOS 26 can come back from another app with fixed elements glued to the document (WebKit bug 297779), so the tabs and the rest timer scrolled away with the page. The document no longer scrolls at all: `#page` does, in `style.css`. The bars have nothing to move with, whatever iOS does. A script that nudges the scroll on return was the smaller change, but it repairs the bug after it shows. The e2e test glues the bars to the document on purpose and checks that they stay at the bottom.
+
+## Dragging a sheet puts the keyboard away (Dec 2026)
+As in iPhone apps: food results and options below the keyboard come into view without typing first. A drag with nothing to scroll is stopped, because iOS then moves the page behind the sheet and reports offsets below zero, which left a blank strip in the sheet. Offsets below zero are ignored too, and the size is checked again while somebody types.
