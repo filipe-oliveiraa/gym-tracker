@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.36.1
+### Fixes
+- People and phones come from your data and Home Assistant, no names built in
+
 ## 0.36.0
 ### Features
 - Room for the official Portuguese food table (INSA) in the food search
