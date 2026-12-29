@@ -26,7 +26,7 @@ class RoutineItem(BaseModel):
 class RoutineIn(BaseModel):
     user: str
     name: str = Field(min_length=1, max_length=60)
-    plan: str = Field("", max_length=40, description="Plan this routine belongs to (\"Lisboa\", \"Home\"); empty = no plan")
+    plan: str = Field("", max_length=40, description="Plan this routine belongs to (\"Gym\", \"Home\"); empty = no plan")
     items: list[RoutineItem] = []
 
 

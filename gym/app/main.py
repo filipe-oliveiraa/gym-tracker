@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import body, cardio, data, db, exercises, nutrition, progress, rest, routines, system, workouts
-from .core import API_VERSION, STATIC, VERSION, notify_service, users
+from .core import API_VERSION, STATIC, VERSION
 
 TAGS = [
     {"name": "Workouts", "description": "Logging: workouts, their exercises and sets. Used by the app."},
@@ -34,9 +34,9 @@ TAGS = [
 
 @contextlib.asynccontextmanager
 async def lifespan(_app):
-    # Notification buttons ("Done ✓" on the rest-over push) arrive as HA events; only as an add-on with a notify service
+    # Notification buttons ("Done ✓" on the rest-over push) arrive as HA events; only as an add-on
     task = None
-    if os.environ.get("SUPERVISOR_TOKEN") and any(notify_service(u) for u in users()):
+    if os.environ.get("SUPERVISOR_TOKEN"):
         task = asyncio.create_task(rest.listen_actions())
     yield
     if task:

@@ -152,7 +152,7 @@ async function viewTrain(dayArg) {
   };
 }
 
-// Log a cardio session: type, minutes (35 by default, as in the protocol), optional average heart rate
+// Log a cardio session: type, minutes (35 by default), optional average heart rate
 const CARDIO_KINDS = ["Treadmill", "Bike", "Elliptical", "Stairs", "Outdoor", "Other"];
 const zoneText = (p) => (p.bpm_min && p.bpm_max ? `${p.bpm_min} to ${p.bpm_max} bpm` : p.bpm_min ? `${p.bpm_min}+ bpm` : p.bpm_max ? `up to ${p.bpm_max} bpm` : "");
 const planText = (p) => [`${p.per_week} × ${p.minutes} min`, p.kind.toLowerCase(), zoneText(p)].filter(Boolean).join(", ");

@@ -69,7 +69,7 @@ def live_scan_check(port, data, chrome):
         page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
         base = f"http://127.0.0.1:{port}/"
         page.goto(base)
-        page.get_by_role("button", name="Sofia").click()
+        page.get_by_role("button", name="Sam").click()
         page.locator('#tabs a[data-tab="food"]').click()
         page.get_by_role("button", name="Scan or add food").click()
         page.get_by_role("button", name="Scan", exact=True).click()
@@ -86,7 +86,7 @@ def main():
     port, data = free_port(), tempfile.mkdtemp()
     catalog = str(Path(data) / "catalog.db")
     subprocess.run([sys.executable, "-m", "app.foodsearch", "build", catalog], cwd=ROOT / "gym", check=True)
-    env = {**os.environ, "DATA_DIR": data, "GYM_USERS": "Filipe,Sofia", "CATALOG_DB": catalog}
+    env = {**os.environ, "DATA_DIR": data, "GYM_USERS": "Alex,Sam", "CATALOG_DB": catalog}
     server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", str(port)],
                               cwd=ROOT / "gym", env=env)
     # Use the machine's LAN address, not localhost: like a phone on plain HTTP over Tailscale, this is not a
@@ -109,7 +109,7 @@ def main():
             shot = (lambda n: page.screenshot(path=f"{args.shots}/{n}.png")) if args.shots else (lambda n: None)
 
             page.goto(base)
-            page.get_by_role("button", name="Filipe").click()
+            page.get_by_role("button", name="Alex").click()
             page.locator('#tabs a[data-tab="train"]').click()
             page.get_by_role("button", name="Start empty workout").click()
             page.get_by_role("button", name="Add exercise").click()
@@ -436,14 +436,14 @@ def main():
             expect(page.locator("#view")).to_contain_text("1 logged day")
             expect(page.locator("#view")).to_contain_text("maintenance estimate needs about 2 weeks")
             shot("food-week")
-            # A dinner eaten together: save it as a meal (shared) and copy it to Sofia at 75%
+            # A dinner eaten together: save it as a meal (shared) and copy it to Sam at 75%
             page.get_by_role("tab", name="Day").click()
             page.locator('[data-savemeal="snack"]').click()
             page.locator("#mn").fill("Batido da tarde")
             page.locator(".sheet").get_by_role("button", name="Save meal").click()
             page.locator('[data-share="snack"]').click()
             page.locator(".sheet").get_by_role("button", name="75%").click()
-            page.locator(".sheet").get_by_role("button", name="Copy to Sofia").click()
+            page.locator(".sheet").get_by_role("button", name="Copy to Sam").click()
             expect(page.locator("#toast")).to_contain_text("Copied")
             # the saved meal is one tap away when adding food
             page.locator('[data-add="dinner"]').click()
@@ -459,7 +459,7 @@ def main():
             expect(page.locator("#view")).to_contain_text("78.4 kg")
             page.locator("#view").get_by_role("link", name=re.compile("Weight")).click()
             expect(page.locator("#view")).to_contain_text("trend")
-            expect(page.locator("#view")).not_to_contain_text("as my goal")      # goals are the nutritionist's
+            expect(page.locator("#view")).not_to_contain_text("as my goal")      # goals are the person's own
             shot("weight")
             # Sets per muscle this week
             page.goto(base + "#/progress/muscles")

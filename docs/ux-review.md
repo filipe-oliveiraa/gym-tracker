@@ -1,6 +1,6 @@
 # UX review, December 2026
 
-Review of the whole app after the Home / Train / Food / Progress / Me restructure, done before the first real week of use. Scope: every screen and sheet a user reaches, on an iPhone-sized viewport (390 x 844), with realistic data (Filipe's PPL routines and history, a week of food, cardio, goals).
+Review of the whole app after the Home / Train / Food / Progress / Me restructure, done before the first real week of use. Scope: every screen and sheet a user reaches, on an iPhone-sized viewport (390 x 844), with realistic data (routines and history, a week of food, cardio, goals).
 
 ## Method
 1. **Measured audit** (`tests/ux_audit.js`, run on 21 screens): touch target size (WCAG 2.2 SC 2.5.8 minimum 24 x 24 px; Apple HIG 44 x 44 pt recommended), text contrast (WCAG 2.2 SC 1.4.3, 4.5:1 for normal text, 3:1 for large text and graphics), text under 12 px, sideways overflow, controls without an accessible name.
@@ -34,7 +34,7 @@ Severity: **High** slows or confuses the main job, **Medium** noticeable frictio
 | A7 | Workout | Weight "16.25" clipped in its box on 375 px phones after the RIR column grew. | Visibility | Medium | Fixed: wider weight column, smaller inputs under 380 px; checked at 360, 375, 390, 402, 430 |
 | W1 | Workout | "Last time 15x15 @2 16.25x11 ..." line repeated the Last column right under it: two lines of noise above every table. | Minimalist design | Medium | Fixed: the line only shows for one-side exercises (they have no Last column) |
 | W2 | Rest bar | "Next: Bench Press, set 2, 1..." truncated: the useful part (weight and reps) was cut. | Visibility of status | High | Fixed: the exercise name only appears when the next set is in another exercise ("Next: set 2, 16.25 x 11, RIR 2") |
-| W3 | Workout | The go-up hint could not be dismissed. Filipe's first set is a lighter ramp set above the range on purpose, so the hint would show every session. | User control | Medium | Fixed: "Not now" hides it for this workout |
+| W3 | Workout | The go-up hint could not be dismissed. Some people start with a lighter ramp set above the range on purpose, so the hint would show every session. | User control | Medium | Fixed: "Not now" hides it for this workout |
 | W4 | Workout | Empty workouts were saved as "Evening workout" even when they were a routine; History and the rotation lost that. | Match with the real world | Low | Fixed: on finish, an empty workout with most exercises in common with a routine takes its name and link (your own names are kept) |
 | F1 | Food add | "Search online" button next to the search field became redundant once search goes online by itself; it pushed the list down a row. | Minimalist design | Low | Fixed: removed; the keyboard Search key and the big "Search Open Food Facts" button still search on demand |
 | F2 | Food amount | Amount chips unsorted (portion, last, 100 g). | Consistency | Low | Fixed: ascending |
@@ -49,8 +49,7 @@ Severity: **High** slows or confuses the main job, **Medium** noticeable frictio
 - **Rest bar over content**: it covers the bottom of any tab during a rest. Intentional: the timer must be visible everywhere; pages have bottom padding so nothing is unreachable.
 
 ## Recommendations for later (need real use first)
-1. **Exercise names in Portuguese** for Filipe's routines (protocol names: "Supino reto", "Serrote", "Remada comboio"...). Names are data, shared by both people; done on request through an ops task, not in code.
-2. **Sofia's profile** has no routines or goals; set it up when she has a plan, the same way as Filipe's.
-3. **Workout screen in practice**: watch for mis-taps on RIR and set numbers, and whether the go-up hint is useful or noise for ramp sets. A per-exercise "first set is a ramp set" option could replace "Not now".
-4. **Home**: once there are a few weeks of data, a single "this week" line (workouts, cardio, protein days) may say more than the 12-week bars.
-5. **Light mode** for outdoor use if the dark theme is hard to read in daylight; the token system makes it a small change.
+1. **Exercise names in Portuguese** as an option. Names are data, shared by both people.
+2. **Workout screen in practice**: watch for mis-taps on RIR and set numbers, and whether the go-up hint is useful or noise for ramp sets. A per-exercise "first set is a ramp set" option could replace "Not now".
+3. **Home**: once there are a few weeks of data, a single "this week" line (workouts, cardio, protein days) may say more than the 12-week bars.
+4. **Light mode** for outdoor use if the dark theme is hard to read in daylight; the token system makes it a small change.

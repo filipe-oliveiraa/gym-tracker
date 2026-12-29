@@ -1,6 +1,6 @@
 """Body weight: daily weigh-ins, a smoothed trend, and the maintenance calories worked out from what you ate and
 how the weight moved (in the spirit of MacroFactor and The Hacker's Diet). Information only: calorie and macro goals
-are set by the person's nutritionist and are never proposed or changed here."""
+are the person's own and are never proposed or changed here."""
 from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException, Query
@@ -94,7 +94,7 @@ def energy(user: str):
     """Maintenance = average daily intake - (weight change per day x 7700 kcal), over the last 4 weeks; the change is
     a straight-line fit through the weigh-ins.
     Needs enough data (`need`); until then `status` is `collecting` and `have` says how far along it is.
-    `current_goal` is the calorie goal as set (by the nutritionist), for comparison only."""
+    `current_goal` is the calorie goal as set by the person, for comparison only."""
     check_user(user)
     today = local_today()
     since = (today - timedelta(days=WINDOW_DAYS - 1)).isoformat()

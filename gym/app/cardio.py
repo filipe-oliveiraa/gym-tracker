@@ -11,7 +11,7 @@ router = APIRouter()
 
 
 # ---------- cardio ----------
-# The protocol asks for cardio sessions every week (e.g. 2 x 35 min at 120 to 150 bpm). Logged by hand.
+# Cardio is a weekly goal per person (sessions, minutes, heart-rate zone). Logged by hand.
 CARDIO_KINDS = ("Treadmill", "Bike", "Elliptical", "Stairs", "Outdoor", "Other")
 
 

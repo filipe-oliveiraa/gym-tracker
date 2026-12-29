@@ -2242,7 +2242,7 @@
           },
           "plan": {
             "default": "",
-            "description": "Plan this routine belongs to (\"Lisboa\", \"Home\"); empty = no plan",
+            "description": "Plan this routine belongs to (\"Gym\", \"Home\"); empty = no plan",
             "maxLength": 40,
             "title": "Plan",
             "type": "string"
@@ -2833,7 +2833,7 @@
   "paths": {
     "/api/body/energy": {
       "get": {
-        "description": "Maintenance = average daily intake - (weight change per day x 7700 kcal), over the last 4 weeks; the change is\na straight-line fit through the weigh-ins.\nNeeds enough data (`need`); until then `status` is `collecting` and `have` says how far along it is.\n`current_goal` is the calorie goal as set (by the nutritionist), for comparison only.",
+        "description": "Maintenance = average daily intake - (weight change per day x 7700 kcal), over the last 4 weeks; the change is\na straight-line fit through the weigh-ins.\nNeeds enough data (`need`); until then `status` is `collecting` and `have` says how far along it is.\n`current_goal` is the calorie goal as set by the person, for comparison only.",
         "operationId": "energy_api_body_energy_get",
         "parameters": [
           {

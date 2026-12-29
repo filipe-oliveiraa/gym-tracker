@@ -1,6 +1,6 @@
 # Runbook
 
-What to do, step by step. "HA" means Home Assistant on the Pi (`http://192.168.1.173:8123`, or `100.115.220.48` over Tailscale).
+What to do, step by step. "HA" means Home Assistant on the Pi. `<pi>` is its address, on the home network or in Tailscale.
 
 ## First install (once)
 Needs: GitHub login, HA admin.
@@ -8,7 +8,7 @@ Needs: GitHub login, HA admin.
 2. GitHub > your profile > Packages > `gym-tracker-aarch64` > Package settings > Change visibility > Public. The Pi pulls without credentials.
 3. HA > Settings > Add-ons > Add-on store > ⋮ > Repositories > add `https://github.com/filipe-oliveiraa/gym-tracker` > Close.
 4. Find "Gym Tracker" (scroll to the repository's section) > Install. Turn on "Start on boot", "Watchdog" and "Show in sidebar". Start.
-5. Log tab shows `Uvicorn running on http://0.0.0.0:8099`. Open `http://100.115.220.48:8099` on the phone > Share > Add to Home Screen. Same on Sofia's phone.
+5. Log tab shows `Uvicorn running on http://0.0.0.0:8099`. Open `http://<pi>:8099` on the phone > Share > Add to Home Screen. Same on the other phone.
 
 ## Turn on HTTPS (needed for the live barcode camera)
 The add-on joins the tailnet as its own small node (`gym`) and serves **only this app** over HTTPS with a real Tailscale certificate, at `https://gym.<tailnet>.ts.net`. Nothing is exposed to the internet (no Funnel) and Home Assistant is not involved. Once it works, the plain `http://<pi>:8099` address forwards to it by itself.
@@ -22,16 +22,15 @@ Optional, tighter access: tag the node and allow only household members on 443.
 ```jsonc
 "tagOwners": { "tag:gym": ["autogroup:admin"] },
 "grants": [ { "src": ["autogroup:member"], "dst": ["tag:gym"], "ip": ["tcp:443"] } ]
-// tests: {"src": "autogroup:member", "accept": ["tag:gym:443"]}, {"src": "tag:ci", "deny": ["tag:gym:443"]}
 ```
 Tagged nodes never expire. Without a tag the node belongs to you: disable its key expiry in the Machines list.
-Optional, tighter network: Add-on > Configuration > `lan_access` off > Save > Restart. The plain port then answers only to the Tailscale HTTPS proxy, HA ingress and the Terminal add-on (Claude's ops); phones and laptops on the home Wi-Fi get "Not available on the home network" and must use the HTTPS address with Tailscale on. Do not clear port 8099 itself: Claude's data access goes through it.
+Optional, tighter network: Add-on > Configuration > `lan_access` off > Save > Restart. The plain port then answers only to the Tailscale HTTPS proxy, HA ingress and other add-ons; phones and laptops on the home Wi-Fi get "Not available on the home network" and must use the HTTPS address with Tailscale on. Leave port 8099 itself open if scripts on the Pi use the API.
 
 Note: the certificate name (`gym.<tailnet>.ts.net`) is public in Certificate Transparency logs, like every Tailscale HTTPS name. That reveals the name only; nothing is reachable from outside the tailnet.
 
 ## Rest timer push on a locked phone
 Web apps cannot ring on a locked iPhone, so the Pi sends a notification through the Home Assistant app when a rest ends while the Gym app is in the background or the screen is locked (cancelled as soon as you come back to it).
-- Add-on option `notify` maps each person to their HA notify service: `Filipe=mobile_app_iphone_de_filipe`, `Sofia=mobile_app_iphone_17_de_sofia` (defaults). A new phone gets a new service name: HA > Developer tools > Actions, search `notify.mobile_app`.
+- The app finds the phone by itself when exactly one HA notify service has the person's name in it (`mobile_app_alex_iphone` for Alex). Otherwise, or with two phones, say which in the add-on option `notify`: `Alex=mobile_app_alex_iphone`. Names: HA > Developer tools > Actions, search `notify.mobile_app`.
 - iPhone: Settings > Notifications > Home Assistant: allow notifications and **Time Sensitive** (so it breaks through Focus).
 - Not arriving: the add-on log shows `rest push failed: ...`.
 
@@ -47,7 +46,7 @@ The Supervisor cannot install an older image directly. Use the backup HA takes b
 ## App does not open
 | Symptom | Check |
 |---|---|
-| "Can't reach the Pi" in the app | Tailscale on in the phone? `http://100.115.220.48:8123` opens? |
+| "Can't reach the Pi" in the app | Tailscale on in the phone? `http://<pi>:8123` opens? |
 | HA works, app does not | Add-on > Info: running? Log tab errors? Start it; Watchdog restarts it on crashes |
 | `https://gym...` does not load | Add-on log: Tailscale login failed (new key, step 2) or `serve failed` (HTTPS Certificates off, step 1). The app still works on port 8099 meanwhile (it only forwards once HTTPS answers) |
 | "Not available on the home network" | `lan_access` is off: open `https://gym.<tailnet>.ts.net` with Tailscale on |
@@ -57,17 +56,17 @@ The Supervisor cannot install an older image directly. Use the backup HA takes b
 | Yellow "changes waiting" badge stays | Phone has no route to the Pi. Changes are kept on the phone and sent when it is back; do not clear Safari data meanwhile |
 
 ## Import old history
-Claude does it through HA ops (see [api.md](api.md)): it converts the notes, runs a dry run, shows the summary (workouts, sets, new exercise names, date range) and writes only after you agree. Each import has a batch name.
+Through the API (see [api.md](api.md)): convert the notes, do a dry run, read the summary (workouts, sets, new exercise names, date range), then write. Each import has a batch name.
 
 ## Undo an import
-Ask Claude, or `POST /api/import/undo {"batch": "<name>", "dry_run": false}` (list batches with `GET /api/import/batches`). Only imported rows of that batch go; workouts logged in the app stay. A copy of the database is taken first (`pre-undo-*.db`).
+`POST /api/import/undo {"batch": "<name>", "dry_run": false}` (list batches with `GET /api/import/batches`). Only imported rows of that batch go; workouts logged in the app stay. A copy of the database is taken first (`pre-undo-*.db`).
 
 ## Restore the data
 - Normal path: HA backup restore of the add-on (as in "Roll back").
-- Every HA backup also holds `gym-snapshot.db`, a consistent copy made right before the backup. Bulk writes leave `pre-import-*.db` / `pre-undo-*.db` in the add-on's data. Putting one of these back needs access to the add-on's `/data` (not exposed today; an in-app restore is in the backlog). Ask Claude to plan it.
+- Every HA backup also holds `gym-snapshot.db`, a consistent copy made right before the backup. Bulk writes leave `pre-import-*.db` / `pre-undo-*.db` in the add-on's data. Putting one of these back needs access to the add-on's `/data` (not exposed today; an in-app restore is in the backlog).
 
 ## Add or rename a person
-Add-on > Configuration > `users` > add a name > Save > Restart. Do not rename someone who has data: rows are stored under the name. To merge or rename, ask Claude (export, rewrite, import).
+Add-on > Configuration > `users` > add a name > Save > Restart. Do not rename someone who has data: rows are stored under the name. To merge or rename: export, rewrite, import.
 
 ## Force a release
 Actions > CI > Run workflow > branch `main` > bump `patch`/`minor`/`major`. Normally not needed: `feat:` and `fix:` commits release on their own.

@@ -421,7 +421,7 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
         body.innerHTML = `
           <div class="spread"><button class="btn-link" data-back>Back</button><button class="btn-link" data-x>Close</button></div>
           <h1 style="margin:4px 0 6px">${r ? "Edit recipe" : "New recipe"}</h1>
-          <label class="field">Name<input id="rn" value="${esc(r?.name || "")}" placeholder="e.g. Arroz de frango da Sofia"></label>
+          <label class="field">Name<input id="rn" value="${esc(r?.name || "")}" placeholder="e.g. Chicken and rice"></label>
           <h2>Ingredients</h2><div id="ri">${ingredients()}</div>
           <input id="rq" type="search" placeholder="Add an ingredient" autocomplete="off" style="margin-top:8px" value="${esc(rq)}">
           <div id="rh" class="list"></div>

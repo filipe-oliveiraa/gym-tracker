@@ -1,7 +1,7 @@
 # Architecture
 
 ## Context and goals
-Filipe and Sofia train at a gym with Wi-Fi and wanted their own log instead of a commercial app: fast to use between sets, their data on their own hardware, and something Claude can read and extend. Constraints: the only always-on machine is the Raspberry Pi 5 running Home Assistant OS, the ISP uses CGNAT (nothing reachable from the internet; remote access is Tailscale), and the household must not have to maintain it.
+Two people who train at a gym with Wi-Fi wanted their own log instead of a commercial app: fast to use between sets, their data on their own hardware, easy to read and extend. Constraints: it runs on a Raspberry Pi 5 with Home Assistant OS, nothing is reachable from the internet (remote access is Tailscale), and nobody should have to maintain it.
 
 Goals, in order: logging speed on an iPhone, never losing data, zero maintenance (updates are one tap), simple enough to change safely.
 
@@ -59,7 +59,7 @@ Users are plain names from the add-on options, stored as text on rows. Renaming 
 - Backups: `backup_pre` runs `python -m app.backup` (WAL checkpoint, then `gym-snapshot.db` via the SQLite backup API). `*.db-wal`, `*.db-shm`, `*.tmp` are excluded. If a restored `gym.db` is ever damaged, the same backup also holds `gym-snapshot.db`; copying it over `gym.db` needs access to the add-on's data folder (Advanced SSH with protection mode off, or a small restore option added to the app). Not built yet: see backlog.
 - Container: the Supervisor runs the image as an add-on container (`python:3.12-alpine`, one uvicorn process). The image HEALTHCHECK calls `/healthz` every 60 s; with "Watchdog" on, the Supervisor restarts the add-on when it turns unhealthy. Only `/data` persists; replacing the image keeps it.
 - HTTPS (optional, needs a Tailscale auth key in the add-on options): `run.sh` starts `tailscaled` in userspace mode (no TUN, no extra privileges, state in `/data/tailscale`), logs in as node `gym` with `tag:gym`, and `tailscale serve` proxies `https://gym.<tailnet>.ts.net` (443, Tailscale certificate) to the app. No Funnel. The tailnet policy limits `tag:gym` to members on 443. `/api/config` returns `https_url` and Home and Me link to it when opened over HTTP. Without a key the add-on behaves as before.
-- `lan_access: false` (add-on option): a middleware answers 403 to anything not from loopback (Tailscale serve, healthcheck), the Supervisor network 172.30.32.0/23 (ingress, other add-ons such as Terminal used by Claude's ops) or Tailscale addresses.
+- `lan_access: false` (add-on option): a middleware answers 403 to anything not from loopback (Tailscale serve, healthcheck), the Supervisor network 172.30.32.0/23 (ingress, other add-ons) or Tailscale addresses.
 - Network: no auth on port 8099 (tailnet and home LAN). Ingress is protected by HA login.
 - No service worker: it needs HTTPS and the app is served over plain HTTP on the tailnet. Offline tolerance comes from the outbox in `core.js` instead.
 

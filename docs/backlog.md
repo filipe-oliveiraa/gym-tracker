@@ -2,7 +2,7 @@
 
 ## Next
 - RIR trends per exercise (average RIR at a given weight over time) and an RIR-based suggestion for the next weight.
-- Import Filipe's old notes as history (needs the notes; write a one-off parser and import through the API).
+- Import old notes as history (a one-off parser, then the import API).
 - Warm-up sets: mark a set as warm-up so it never counts for records or volume.
 - Supersets: group two exercises and alternate, with one rest timer.
 - Edit or archive exercises (rename, change muscle, hide unused seeds).
@@ -41,7 +41,7 @@
 ## Next (prioritised, December 2026)
 1. Sunday summary through the HA app: workouts, cardio, protein days, weight trend.
 2. HA sensors (calories today, protein left): lock screen gauge widget and evening reminders.
-3. Data safety: move the Pi to an SSD, test one restore of a backup, check the `gym` Tailscale node key does not expire.
+3. Data safety: test one restore of a backup.
 4. Native iOS wrapper (needs an Apple Developer account): Food widget that opens the app, native notifications.
-5. Sofia's profile (routines, goals) when she has a plan; a PIN per person if wanted.
+5. A PIN per person if wanted.
 6. Secondary muscles per exercise for the weekly sets count.

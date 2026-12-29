@@ -20,14 +20,10 @@ ports:
 ports_description:
   8099/tcp: Web app for phones (open over Tailscale and add to the home screen)
 options:
-  users:
-    - Filipe
-    - Sofia
+  users: []
   tailscale_authkey: ""
   tailscale_hostname: gym
-  notify:
-    - Filipe=mobile_app_iphone_de_filipe
-    - Sofia=mobile_app_iphone_17_de_sofia
+  notify: []
   lan_access: true
 schema:
   users:

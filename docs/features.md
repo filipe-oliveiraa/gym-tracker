@@ -9,13 +9,13 @@ What the app does today, from the user's side. Keep this in sync with every rele
 Five tabs at the bottom:
 - **Tabs keep their place**, like iPhone apps: each tab reopens on the page and scroll position you left it. Tapping the tab you are already on goes to its start. With a workout open, Train always takes you back into the workout, where you were. Other tabs start over after 30 minutes away (today's food, this week).
 - **Home**: a summary of today. The next workout of the week (the first routine of the plan not done yet this week) with one big Start button, or "Continue" while one is open, or "Week done ✓". Below it "Workouts this week" with a dot per routine and "3 of 5", and "3 complete weeks in a row" once there is a streak. Food today as one calories bar plus protein, carbs and fat in a row. This week and recent records.
-- **Train**: where training happens. Today shows **this week's checklist**: every routine of the plan, ticked ✓ with the day once a workout of it is finished (in any order), the next one (first not done) highlighted with a blue Start, the others with their own Start. Monday starts clean: a missed workout does not carry over. With more than one plan (Sofia: Lisboa at the gym, Alentejo at home), a switch on top picks the plan being followed; until picked, it is the plan of the last workout. Routines of other plans are folded under "Other routines". Or an empty workout. ‹ › moves through days, like Food (not into the future): every day shows what was done ("Rest day" when nothing), and a past day lets you add a workout you forgot to log (routine or empty; it is dated that day at 18:00 and saved with 75 minutes, also when you add it after midnight). "Edit routines" opens the routines manager: reorder them (the order is the checklist's order), open one to edit it, including its plan (optional; e.g. "Lisboa", "Alentejo"). In the editor each exercise is one line (sets, RIR plan, rest) that opens to change it.
+- **Train**: where training happens. Today shows **this week's checklist**: every routine of the plan, ticked ✓ with the day once a workout of it is finished (in any order), the next one (first not done) highlighted with a blue Start, the others with their own Start. Monday starts clean: a missed workout does not carry over. With more than one plan (one for the gym, one for home), a switch on top picks the plan being followed; until picked, it is the plan of the last workout. Routines of other plans are folded under "Other routines". Or an empty workout. ‹ › moves through days, like Food (not into the future): every day shows what was done ("Rest day" when nothing), and a past day lets you add a workout you forgot to log (routine or empty; it is dated that day at 18:00 and saved with 75 minutes, also when you add it after midnight). "Edit routines" opens the routines manager: reorder them (the order is the checklist's order), open one to edit it, including its plan (optional; e.g. "Lisboa", "Alentejo"). In the editor each exercise is one line (sets, RIR plan, rest) that opens to change it.
 - **Food**: the food log (below).
 - **Progress**: one short page that answers "am I getting stronger, and where not?". Strength: up to 3 exercises going up (last session's best set beats every earlier one: "62.5 kg × 11, +1 rep") and up to 3 stalled (3 sessions without beating the best before them), with one line on what to try. This week: how many muscles are in the 10 to 20 sets range and which are below, opening Sets per muscle. Then Exercises (each with ↑ or → and its last best set; records and charts inside) and History (past workouts, to look back or fix one). A rep gained past 12 reps counts as progress too.
 - **Me**: switch person, goals, routines, exports, API docs.
 
 ## People
-- Profiles from the add-on option `users` (default Filipe, Sofia). Each person only sees their own workouts, routines and records. Exercises are shared.
+- Profiles from the add-on option `users` (empty: the people already in the database). Each person only sees their own workouts, routines and records. Exercises are shared.
 - On the direct port you pick a profile once per phone ("Switch person" in Me). Under the HA "Gym" panel the profile is taken from the logged-in HA user.
 
 ## Logging a workout
@@ -74,7 +74,7 @@ Change both settings on the exercise page ("How it is logged"); they apply to pa
 
 ## Data
 - Me: "Download workouts (CSV)" and "Download food (CSV)". `export.json` includes foods, food logs and goals.
-- Bulk export and import through the API (`docs/api.md`), used to bring in old history and for analysis by Claude. Imported workouts are marked "Imported" in History and on the workout page, and every import can be undone as a batch.
+- Bulk export and import through the API (`docs/api.md`), used to bring in old history and for analysis. Imported workouts are marked "Imported" in History and on the workout page, and every import can be undone as a batch.
 
 ## Food
 A "Food" tab per person, like MyFitnessPal but on the Pi.
@@ -111,6 +111,6 @@ A "Food" tab per person, like MyFitnessPal but on the Pi.
 - **Maintenance calories, worked out from you**: after about 2 weeks of data in the last 4 weeks (8 weigh-ins, 14 days apart, 10 full days of food), the app compares what you ate with how your weight moved and estimates the calories that keep your weight. It also says what your current goal means against it ("2250 kcal is −630 on maintenance: about −0.57 kg a week on days you hit it"). Information only, to show your nutritionist: the app never suggests or changes the goals, which are theirs. Until there is enough data it says what is missing. Also shown in Food > Week.
 
 ## Saved and shared meals
-- **Save as meal** under any meal of the day that has food: name it ("Arroz de frango") and choose "Shared with Sofia" (default) or "Only me".
+- **Save as meal** under any meal of the day that has food: name it ("Arroz de frango") and choose "Shared with <the other person>" (default) or "Only me".
 - When adding food, **Meals** come first: "+ Add" logs every food at once; tap a meal to see its foods and pick a portion (50% to 150%) before adding. Meals also show in search by name. Shared meals show who made them; you can delete your own.
-- **Copy to Sofia** under a meal you ate together: pick her portion (50% to 150%) and it lands in her same meal on the same day.
+- **Copy to the other person** under a meal you ate together: pick the portion (50% to 150%) and it lands in their same meal on the same day.

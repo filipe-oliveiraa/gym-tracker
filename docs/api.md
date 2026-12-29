@@ -1,13 +1,13 @@
 # API
 
-The app's HTTP API. The browser app uses it, and so can scripts and Claude. The machine-readable contract is [`openapi.json`](openapi.json) (OpenAPI 3.1, generated from the code; a test fails if it is stale). The running app serves it at `/api/openapi.json`, and an interactive Swagger UI at **`/api/docs`** (`http://100.115.220.48:8099/api/docs`, also linked at the bottom of Home). Swagger UI is bundled in the image, so it works without internet; under HA ingress "Try it out" goes through the ingress path automatically.
+The app's HTTP API. The browser app uses it, and so can scripts. The machine-readable contract is [`openapi.json`](openapi.json) (OpenAPI 3.1, generated from the code; a test fails if it is stale). The running app serves it at `/api/openapi.json`, and an interactive Swagger UI at **`/api/docs`** (`http://<pi>:8099/api/docs`, also linked at the bottom of Home). Swagger UI is bundled in the image, so it works without internet; under HA ingress "Try it out" goes through the ingress path automatically.
 
 | | |
 |---|---|
 | Base URL | `http://<pi>:8099` on the LAN or tailnet; under HA ingress the same paths sit below the ingress prefix |
 | Auth | None. The network is the boundary (see [decisions.md](decisions.md)) |
 | Format | JSON in and out, except `/api/export.csv` |
-| Times | ISO 8601. Stored and returned in UTC. Input without a timezone is read as the Pi's local time (Europe/Lisbon) |
+| Times | ISO 8601. Stored and returned in UTC. Input without a timezone is read as the Pi's local time |
 | Units | kg, as the exercise's `weight_mode` says (`total`, or `each` = per dumbbell/side). `weight: 0` means bodyweight. Unilateral exercises (`unilateral: 1`) use `reps` for the left side and `reps_r` for the right |
 | Versioning | `info.version` in the schema (now 2.4.0): minor for additive changes, major for breaking ones. Independent of the add-on version |
 | Rate limits, pagination | None, except `limit`/`offset` on `GET /api/workouts` |
@@ -111,10 +111,10 @@ Rules:
 
 Dry run:
 ```bash
-curl -s -X POST http://100.115.220.48:8099/api/import -H 'Content-Type: application/json' -d '{
+curl -s -X POST http://<pi>:8099/api/import -H 'Content-Type: application/json' -d '{
   "batch": "notes-2025",
   "workouts": [
-    {"user": "Filipe", "key": "notes-2025-03-02", "started_at": "2025-03-02T19:00:00", "duration_min": 70,
+    {"user": "Alex", "key": "notes-2025-03-02", "started_at": "2025-03-02T19:00:00", "duration_min": 70,
      "name": "Push", "notes": "From Apple Notes",
      "exercises": [
        {"name": "Bench Press", "sets": [{"weight": 70, "reps": 8}, {"weight": 70, "reps": 7}]},
@@ -128,18 +128,6 @@ Write: the same body with `"dry_run": false` returns `"snapshot": "pre-import-no
 
 Undo:
 ```bash
-curl -s -X POST http://100.115.220.48:8099/api/import/undo -H 'Content-Type: application/json' \
+curl -s -X POST http://<pi>:8099/api/import/undo -H 'Content-Type: application/json' \
   -d '{"batch": "notes-2025", "dry_run": false}'
 ```
-
-## From Claude (cloud session)
-The cloud session cannot reach the Pi directly. It uses an HA ops task in the `ha-config` repo with the `gym()` helper (SSH from CI to the Pi, then curl to port 8099; the body travels on stdin):
-```python
-from ha import gym
-summary = gym("POST", "/api/import", payload)          # dry run, show Filipe
-gym("POST", "/api/import", {**payload, "dry_run": False})  # only after he agrees
-data = gym("GET", "/api/export.json?user=Filipe&since=2026-01-01")
-```
-Always dry-run first, show Filipe the summary, then write. Put the batch name in the ops PR.
-
-Exercises have `unit`: `reps` (default) or `seconds` for holds (plank); a set of a `seconds` exercise keeps its seconds in `reps`.

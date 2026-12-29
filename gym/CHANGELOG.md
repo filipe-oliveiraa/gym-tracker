@@ -68,7 +68,7 @@
 
 ## 0.23.0
 ### Features
-- Body weight with adaptive calorie target, sets per muscle per week, saved meals shared with Sofia, cardio plan in Routines
+- Body weight with adaptive calorie target, sets per muscle per week, saved meals shared with the other person, cardio plan in Routines
 
 ## 0.22.1
 ### Fixes
@@ -183,4 +183,4 @@
 - CI: end-to-end test in a headless phone browser before every release.
 
 ## 0.1.0
-- First version: log sets (pre-filled from last session), rest timer, records (heaviest, estimated 1RM), routines, history, progress charts, CSV export. Profiles for Filipe and Sofia.
+- First version: log sets (pre-filled from last session), rest timer, records (heaviest, estimated 1RM), routines, history, progress charts, CSV export. Profiles for two people.

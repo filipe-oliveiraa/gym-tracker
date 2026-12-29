@@ -3,6 +3,8 @@ import json
 import os
 import sqlite3
 import threading
+import time
+import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -10,6 +12,7 @@ from typing import Literal
 from fastapi import HTTPException
 
 from . import db
+from .text import norm
 
 STATIC = Path(__file__).parent / "static"
 API_VERSION = "2.6.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
@@ -81,11 +84,19 @@ def users():
         found = json.loads(opts.read_text()).get("users") or []
         if found:
             return found
-    return ["Filipe", "Sofia"]
+    found, demo = people_with_data(), ["Alex", "Sam"]
+    return found if set(found) - set(demo) else demo
+
+
+def people_with_data():
+    """Used without the `users` option: the people already in the database, so nobody loses their profile."""
+    tables = ("workouts", "routines", "food_logs", "nutrition_goals", "user_settings", "body_weights")
+    return [r["user"] for r in q(" UNION ".join(f"SELECT DISTINCT user FROM {t}" for t in tables) + " ORDER BY 1")]
 
 
 def notify_service(user):
-    """HA notify service for a person, from the add-on option `notify` ("Filipe=mobile_app_iphone_de_filipe")."""
+    """HA notify service for a person: the add-on option `notify` ("Alex=mobile_app_alex_iphone"), or else the one phone
+    in Home Assistant with that name in it."""
     raw = os.environ.get("GYM_NOTIFY")
     entries = raw.split(",") if raw else []
     opts = db.DATA_DIR / "options.json"
@@ -95,7 +106,35 @@ def notify_service(user):
         name, _, svc = e.partition("=")
         if name.strip().lower() == (user or "").lower() and svc.strip():
             return svc.strip().removeprefix("notify.")
-    return None
+    return phone_named(user)
+
+
+_phones: dict[str, tuple[float, list[str]]] = {}
+
+
+def ha_phones():
+    """The `mobile_app_*` notify services Home Assistant has, asked at most once an hour (a minute after an error)."""
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        return []
+    until, found = _phones.get("all", (0, []))
+    if time.time() < until:
+        return found
+    try:
+        req = urllib.request.Request("http://supervisor/core/api/services", headers={"Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=4) as r:
+            domains = json.load(r)
+        found, keep = [s for d in domains if d["domain"] == "notify" for s in d["services"] if s.startswith("mobile_app_")], 3600
+    except (OSError, ValueError, KeyError):
+        keep = 60
+    _phones["all"] = (time.time() + keep, found)
+    return found
+
+
+def phone_named(user):
+    name = norm(user or "").replace(" ", "_")
+    hits = [s for s in ha_phones() if name and name in s.removeprefix("mobile_app_").split("_")] if name else []
+    return hits[0] if len(hits) == 1 else None  # two phones with that name: the option has to say which
 
 
 def check_user(user):
