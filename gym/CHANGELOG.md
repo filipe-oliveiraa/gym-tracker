@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.36.3
+### Fixes
+- Dragging a sheet closes the keyboard and no longer leaves a blank strip
+
 ## 0.36.2
 ### Fixes
 - Rest timer and tabs stay at the bottom after coming back from another app
