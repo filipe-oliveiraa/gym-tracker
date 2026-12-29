@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.36.2
+### Fixes
+- Rest timer and tabs stay at the bottom after coming back from another app
+
 ## 0.36.1
 ### Fixes
 - People and phones come from your data and Home Assistant, no names built in
