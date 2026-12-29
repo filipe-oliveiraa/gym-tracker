@@ -22,7 +22,7 @@ async function route() {
     if (page !== "workout") { Wake.wanted = false; Wake.off(); }
     const tab = tabOf(location.hash);
     document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
-    window.scrollTo(0, 0);
+    scroller.scrollTo(0, 0);
     if (page === "workout") return await viewWorkout(arg);
     if (page === "train") return await viewTrain(arg);
     if (page === "me") return viewMe();
@@ -82,7 +82,7 @@ $("#tabs").addEventListener("click", async (ev) => {
   const root = a.getAttribute("href");
   const tab = a.dataset.tab;
   if (tabOf(location.hash) === tab) {           // tapping the tab you are on: back to its start
-    if (location.hash === root || (root === "#/" && !location.hash)) window.scrollTo({ top: 0, behavior: "smooth" });
+    if (location.hash === root || (root === "#/" && !location.hash)) scroller.scrollTo({ top: 0, behavior: "smooth" });
     else location.hash = root;
     return;
   }
@@ -93,13 +93,13 @@ $("#tabs").addEventListener("click", async (ev) => {
 
 // A link inside an open sheet navigates away: close the sheet first
 window.addEventListener("hashchange", async () => {
-  Tabs.remember(Tabs.cur, window.scrollY);     // where you were on the page you just left
+  Tabs.remember(Tabs.cur, scroller.scrollTop);     // where you were on the page you just left
   Tabs.cur = location.hash || "#/";
   if (!$("#sheet").classList.contains("hidden")) closeSheet();
   const y = restoreY;
   restoreY = null;
   await route();
-  if (y) requestAnimationFrame(() => window.scrollTo(0, y));
+  if (y) requestAnimationFrame(() => scroller.scrollTo(0, y));
 });
-window.addEventListener("pagehide", () => Tabs.remember(Tabs.cur, window.scrollY));
+window.addEventListener("pagehide", () => Tabs.remember(Tabs.cur, scroller.scrollTop));
 route();

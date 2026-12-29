@@ -132,6 +132,17 @@ def main():
             page.locator("#rest-range").fill("60")                              # drag the bar: 1:00 left
             expect(page.locator("#rest-left")).to_have_text(re.compile(r"^(1:00|0:59)$"))
             shot("rest-bar")
+
+            # iOS 26, back from another app: fixed bars glued to the document. It never scrolls, so they stay at the bottom
+            page.add_style_tag(content=".tabs, .rest { position: absolute !important }")
+            page.mouse.move(195, 300)
+            page.mouse.wheel(0, 250)
+            page.wait_for_timeout(400)
+            assert page.evaluate("document.querySelector('#view').getBoundingClientRect().top") < -50, "the content scrolls"
+            assert page.evaluate("[scrollY, innerHeight - document.querySelector('#tabs').getBoundingClientRect().bottom].map(Math.round).join()") == "0,0"
+            shot("glued")
+            page.reload()
+            expect(page.locator("#rest")).to_be_visible()
             assert page.evaluate("localStorage.getItem('gym.rest.1')") is None   # +15 changes this rest only
 
             page.get_by_role("button", name="Plates").click()

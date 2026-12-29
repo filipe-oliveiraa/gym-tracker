@@ -39,6 +39,7 @@ Gym and food log web app for two people, shipped as a Home Assistant add-on runn
 - Keep `gym/config.yaml` minimal: the add-on linter rejects keys that only restate defaults and obsolete ones (`watchdog`: the image HEALTHCHECK is used instead).
 
 ## 4. Gotchas
+- The page scrolls in `#page`, not in the document: use `scroller` (`core.js`) instead of `window.scrollTo` and `window.scrollY`, and put fixed bars outside `#page` (iOS 26 bug, see decisions).
 - `location.hash` set to the current hash does not fire `hashchange`: call `route()` directly.
 - iOS Safari only gives a decimal keypad with `inputmode="decimal"`, and it shows a comma in PT locale.
 - HTTPS only exists when the add-on has its own Tailscale node (`run.sh`); the plain `http://<pi>:8099` path must keep working, so features that need a secure context (camera, service worker) need a fallback or a clear message there.

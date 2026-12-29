@@ -125,3 +125,6 @@ The icon should be instantly recognisable: flat, one strong colour, a white symb
 
 ## No names in the code (Dec 2026)
 The repo is public, so the add-on options start empty instead of listing the people of one home. Without the option `users` the app uses the people already in its database, so an update never hides somebody's data; a new install shows Alex and Sam until names are set. The rest push finds each person's phone the same way: the one HA notify service with their name in it, unless the option `notify` says otherwise.
+
+## Only the content scrolls, never the page (Dec 2026)
+iOS 26 can come back from another app with fixed elements glued to the document (WebKit bug 297779), so the tabs and the rest timer scrolled away with the page. The document no longer scrolls at all: `#page` does, in `style.css`. The bars have nothing to move with, whatever iOS does. A script that nudges the scroll on return was the smaller change, but it repairs the bug after it shows. The e2e test glues the bars to the document on purpose and checks that they stay at the bottom.

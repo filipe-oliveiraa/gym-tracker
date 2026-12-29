@@ -10,7 +10,7 @@
   const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (alpha(c) > 0.5) return c; } return getComputedStyle(document.body).backgroundColor; };
   const out = { small: [], tiny: [], contrast: [], font: [], overflow: [], unnamed: [] };
   const W = innerWidth;
-  if (document.documentElement.scrollWidth > W + 1) out.overflow.push(`page scrolls sideways: ${document.documentElement.scrollWidth}px`);
+  if (document.querySelector("#page").scrollWidth > W + 1) out.overflow.push(`page scrolls sideways: ${document.querySelector("#page").scrollWidth}px`);
   for (const el of document.querySelectorAll("button, a[href], input, select, textarea, summary, [role=button], [role=tab], [role=radio]")) {
     if (!vis(el)) continue;
     const r = el.getBoundingClientRect();

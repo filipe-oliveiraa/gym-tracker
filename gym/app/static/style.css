@@ -16,7 +16,11 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--iron); color: var(--chalk); font: 17px/1.4 var(--font);
   -webkit-text-size-adjust: 100%; font-variant-numeric: tabular-nums; }
-main { padding: calc(var(--safe-t) + 20px) 18px calc(var(--safe-b) + 270px); max-width: 620px; margin: 0 auto; }
+/* The document never scrolls, only #page does. iOS 26 can come back from another app with fixed elements glued to the
+   document (WebKit 297779), and then the bars scrolled away with it. With nothing to scroll there, they stay put. */
+html, body { height: 100%; overflow: hidden; }
+#page { position: fixed; inset: 0; overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+main { padding: calc(var(--safe-t) + 20px) 18px calc(var(--safe-b) + 270px + var(--kb, 0px)); max-width: 620px; margin: 0 auto; }
 h1 { font-size: 34px; line-height: 1.1; font-weight: 800; letter-spacing: -0.01em; margin: 0 0 18px; }
 h2 { font-size: 20px; font-weight: 700; margin: 32px 0 10px; }
 p { margin: 0 0 12px; }

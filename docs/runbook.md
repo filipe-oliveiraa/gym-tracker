@@ -52,7 +52,7 @@ The Supervisor cannot install an older image directly. Use the backup HA takes b
 | "Not available on the home network" | `lan_access` is off: open `https://gym.<tailnet>.ts.net` with Tailscale on |
 | Scanner does not read | Hold the pack 15 cm away, barcode inside the blue box, good light; curved packs read best with the bars vertical. Type the number as a fallback |
 | Install fails "pull access denied" | The GHCR package is still private (First install, step 2) |
-| Old UI after an update | Pull to refresh; the page itself is never cached, assets are versioned |
+| Old UI after an update | Close the app and open it again; the page itself is never cached, assets are versioned |
 | Yellow "changes waiting" badge stays | Phone has no route to the Pi. Changes are kept on the phone and sent when it is back; do not clear Safari data meanwhile |
 
 ## Import old history
