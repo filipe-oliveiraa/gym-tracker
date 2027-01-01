@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.36.4
+### Fixes
+- Favourites show all of them in their category, and no empty strip at the bottom of the screen
+
 ## 0.36.3
 ### Fixes
 - Dragging a sheet closes the keyboard and no longer leaves a blank strip
