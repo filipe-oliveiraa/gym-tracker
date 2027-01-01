@@ -448,12 +448,16 @@ def main():
             expect(page.locator(".sheet .pick", has_text="Marmita frango e arroz")).to_have_count(1)   # shown in Recent
             fav_head.click()
             expect(fav_head).to_have_attribute("aria-expanded", "true")
-            expect(page.locator(".sheet .pick", has_text="Marmita frango e arroz")).to_have_count(1)   # once: Recent only
+            # In Recent, and in Favourites too, which are always complete
+            expect(page.locator(".sheet .pick", has_text="Marmita frango e arroz")).to_have_count(2)
+            page.locator(".sheet [data-cat='Protein']").click()
+            below = page.locator(".sheet .fold-head ~ .pick, .sheet .fold-head ~ * .pick", has_text="Marmita frango e arroz")
+            expect(below).to_have_count(1)
             order = page.locator(".sheet h2, .sheet .fold-head").all_inner_texts()
             heads = [t for t in order if t.startswith(("Recent", "Favourites"))]
             assert heads[0].startswith("Recent"), order   # Recent above Favourites
             shot("food-favourites")
-            page.locator(".sheet").get_by_role("button", name="Add 400 g of Marmita frango e arroz").click()
+            page.locator(".sheet").get_by_role("button", name="Add 400 g of Marmita frango e arroz").first.click()
             expect(page.locator('#view [data-macro="kcal"]')).to_contain_text("1321")
             page.locator('[data-add="snack"]').click()
             page.get_by_role("button", name="New recipe").click()
