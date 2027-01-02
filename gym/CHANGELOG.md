@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.0
+### Features
+- The amount screen says what your portion has, calories and macros
+
 ## 0.36.4
 ### Fixes
 - Favourites show all of them in their category, and no empty strip at the bottom of the screen
