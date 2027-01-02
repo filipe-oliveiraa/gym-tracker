@@ -391,6 +391,19 @@ def main():
             page.set_viewport_size({"width": 390, "height": 844})
             page.locator(".hit .pick").first.click()                          # copied to our foods, portion = the pack
             expect(page.locator(".sheet #fg")).to_have_value("125")
+            # What this portion has, and it follows the amount
+            first = page.locator(".sheet #part").inner_text()
+            assert first.startswith("125 g:"), first
+            page.locator(".sheet #fg").fill("0")
+            expect(page.locator(".sheet #part")).to_have_text("0 g: 0 kcal, P 0 C 0 F 0")
+            page.locator(".sheet #fg").fill("250")
+            expect(page.locator(".sheet #part")).to_contain_text("250 g:")
+            extra = page.evaluate("""() => {
+              const b = document.querySelector('.sheet-body'), h = () => b.scrollHeight, s = b.style;
+              s.height = 'auto'; const a = h(); document.querySelector('#part').style.display = 'none'; const c = h();
+              document.querySelector('#part').style.display = ''; s.height = ''; return a - c; }""")
+            assert extra <= 16, f"the line takes {extra} px"       # the screen is full: Add has to stay in sight
+            shot("food-portion")
             page.locator(".sheet").get_by_role("button", name="Back").click()
             page.locator("#fq").fill("")
             page.get_by_role("button", name="Scan", exact=True).click()

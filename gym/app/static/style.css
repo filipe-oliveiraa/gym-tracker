@@ -331,6 +331,7 @@ details.mus summary::-webkit-details-marker { display: none; }
 .hit-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
 .hit .item-sub { font-size: 14px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .per100 { margin: 8px 0 0; }
+.part { margin: -6px 0 -8px; text-align: center; white-space: nowrap; }
 /* the on-screen keyboard leaves about 430 px: give them to the results */
 .typing .search-top { padding-top: 6px; }
 .typing .search-top h1 { font-size: 18px; }

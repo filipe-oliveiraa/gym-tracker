@@ -317,6 +317,8 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
       const update = (from) => {
         if (from !== "input") $("#fg", body).value = num(g);
         if (from !== "slider") $("#fr", body).value = Math.min(g, max);
+        const p = per(f, g || 0), r1 = (n) => num(Math.round(n * 10) / 10);
+        $("#part", body).innerHTML = `<b>${num(g || 0)} ${f.unit}:</b> ${r0(p.kcal)} kcal, <span class="mp">P</span> ${r1(p.protein)} <span class="mc">C</span> ${r1(p.carbs)} <span class="mf">F</span> ${r1(p.fat)}`;
         $("#mb", body).innerHTML = macroBlock(dayData.totals, dayData.goals, per(f, g));
         body.querySelectorAll("[data-g]").forEach((c) => c.classList.toggle("btn-primary", Number(c.dataset.g) === g));
       };
@@ -330,13 +332,14 @@ function addFoodFlow(day, meal, dayData = { totals: {}, goals: {} }) {
             <button class="btn-link" data-fav>${f.favorite ? `★ ${f.category ? esc(f.category) : "Favourite"}` : "☆ Add to favourites"}</button></div>
           ${labelCheck(f) ? `<p class="small warn">Label check: the macros add up to ${labelCheck(f)} kcal per 100 ${f.unit}, not ${r0(f.kcal)}. If the label says otherwise, tap Edit food.</p>` : ""}
           ${f.credit ? `<p class="small muted" style="margin:0 0 10px">${esc(f.credit)}</p>` : ""}
-          <div class="row" style="flex-wrap:wrap">${chips.map((c) => `<button class="btn btn-sm" data-g="${c}">${c === f.serving_g && f.serving_label ? esc(f.serving_label) : `${num(c)} ${f.unit}`}</button>`).join("")}</div>
+          <div class="row" style="flex-wrap:wrap">${chips.map((c) => `<button class="btn btn-sm" data-g="${c}">${c === f.serving_g && f.serving_label && !/^[\d.,]+\s*(g|ml)$/i.test(f.serving_label) ? esc(f.serving_label) : `${num(c)} ${f.unit}`}</button>`).join("")}</div>
           <div class="stepper">
             <button class="btn" data-step="-${step}" aria-label="${step} ${f.unit} less">−</button>
             <label class="field" style="flex:1">Amount, ${f.unit}<input id="fg" inputmode="decimal" value="${num(g)}"></label>
             <button class="btn" data-step="${step}" aria-label="${step} ${f.unit} more">+</button>
           </div>
           <input id="fr" type="range" min="0" max="${max}" step="${step}" value="${Math.min(g, max)}" aria-label="Amount slider">
+          <p id="part" class="part"></p>
           <div id="mb"></div>
           <button class="btn btn-primary btn-block btn-big" data-add style="margin-top:14px">Add to ${mealName.toLowerCase()}</button>`;
         $("#fg", body).oninput = (ev) => { g = parseNum(ev.target.value); update("input"); };
