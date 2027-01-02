@@ -172,7 +172,7 @@ def add_exercise(wid: int, body: AddExercise):
 
 
 class WorkoutExercisePatch(BaseModel):
-    note: str | None = Field(None, max_length=200, description="Shown next time next to 'Last time'")
+    note: str | None = Field(None, max_length=500, description="Shown next time next to 'Last time'")
     superset_next: bool | None = Field(None, description="true: do this exercise in rounds with the next one; false: leave")
     variant: str | None = Field(None, max_length=30,
                                 description="Switch station; sets not ticked yet take that station's last values")

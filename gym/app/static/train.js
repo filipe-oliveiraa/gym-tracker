@@ -343,14 +343,14 @@ async function viewWorkout(id) {
             <td class="rir"><button data-rir aria-label="Reps in reserve, set ${i + 1}" class="${s.rir != null ? "set" : ""}">${s.rir != null ? s.rir : s.target_rir != null ? s.target_rir : "–"}</button></td>
             <td><button class="plate" data-done aria-label="Set ${i + 1} done" aria-pressed="${!!s.done}">✓</button></td></tr>`; }).join("")}
           </tbody></table>
-          <input class="ex-note" data-note="${e.exercise_id}" value="${esc(e.note || "")}" placeholder="${e.last_note ? "Note (last: " + esc(e.last_note) + ")" : "Add a note: seat, grip, how it felt"}" maxlength="200" aria-label="Note for ${esc(e.name)}">
+          <div class="grow" data-v="${esc(e.note || "")}"><textarea class="ex-note" data-note="${e.exercise_id}" rows="1" enterkeyhint="done" placeholder="Add a note: seat, grip, how it felt" maxlength="500" aria-label="Note for ${esc(e.name)}">${esc(e.note || "")}</textarea></div>
           ${e.unit === "seconds" && live && nextOf(e) ? `<button class="btn btn-block" data-hold="${e.exercise_id}" style="margin-top:6px">⏱ Start ${nextOf(e).reps || 30} s hold</button>` : ""}
           <div class="ex-foot"><button class="btn-link" data-addset="${e.exercise_id}">Add set</button>
             ${e.sets.some((x) => x.done && x.kind !== "warmup") ? `<button class="btn-link" data-drop="${e.exercise_id}">Drop set</button>` : ""}
             </div>
         </section>`; }).join("")}
       <button class="btn btn-block btn-big" data-addex style="margin-top:18px">Add exercise</button>
-      <label class="field" style="margin-top:24px">Notes<textarea id="wnotes" rows="3" placeholder="How it felt, machine settings, pain to watch...">${esc(w.notes)}</textarea></label>
+      <label class="field" style="margin-top:24px">Notes<div class="grow" data-v="${esc(w.notes)}"><textarea id="wnotes" rows="3" placeholder="How it felt, machine settings, pain to watch...">${esc(w.notes)}</textarea></div></label>
       <button class="btn btn-danger btn-block" data-discard style="margin-top:28px">${live ? "Discard workout" : "Delete workout"}</button>`;
     tickClock();
     setTimeout(markNext, 0);

@@ -372,6 +372,13 @@ if (window.visualViewport) {
   fit();
 }
 
+// Notes grow with their text (.grow in style.css), so they can always be read whole. In a note of an exercise the return
+// key finishes, as on the other fields of a set.
+document.addEventListener("input", (ev) => { const g = ev.target.closest?.(".grow"); if (g) g.dataset.v = ev.target.value; });
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && !ev.isComposing && ev.target.matches?.(".ex-note")) { ev.preventDefault(); ev.target.blur(); }
+});
+
 // Dragging a sheet puts the keyboard away, as in iPhone apps: what is below it comes into view. A drag that has nothing to
 // scroll is stopped, or iOS moves the whole page behind the sheet instead.
 {

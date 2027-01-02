@@ -15,7 +15,7 @@ from . import db
 from .text import norm
 
 STATIC = Path(__file__).parent / "static"
-API_VERSION = "2.6.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
+API_VERSION = "2.7.0"  # bump on API changes (minor: additive, major: breaking); independent of the add-on version
 VERSION = os.environ.get("GYM_VERSION", "dev")
 _conn = None
 _lock = threading.RLock()

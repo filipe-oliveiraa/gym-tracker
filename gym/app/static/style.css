@@ -87,7 +87,7 @@ label.field input { margin-top: 4px; }
 .wo-title { font-size: 22px; font-weight: 800; background: transparent; padding: 0; min-height: var(--tap); border-radius: 0; }
 .ex { padding: 18px 0 10px; border-bottom: 1px solid var(--seam); }
 .ex-name { font-weight: 800; font-size: 20px; color: var(--chalk); display: inline-flex; align-items: center; min-height: var(--tap); }
-.ex-last { color: var(--dust); font-size: 15px; margin-top: 2px; }
+.ex-last { color: var(--dust); font-size: 15px; margin-top: 2px; overflow-wrap: anywhere; }
 .sets { width: 100%; border-collapse: separate; border-spacing: 0 6px; margin-top: 6px; }
 .sets th { font-size: 13px; color: var(--dust); font-weight: 600; text-align: center; padding: 0 4px; }
 .sets td { text-align: center; padding: 0 3px; transition: background-color .15s; }
@@ -209,8 +209,16 @@ details summary { cursor: pointer; padding: 8px 0; }
 .setno { background: transparent; color: var(--dust); font-weight: 700; min-width: 30px; min-height: var(--tap); padding: 0; }
 .sets tr.warm .setno { color: var(--yellow); }
 .sets tr.warm td.in input { color: var(--dust); }
-.ex-note { background: transparent; border: 0; border-bottom: 1px dashed var(--seam); border-radius: 0; padding: 6px 0;
-  min-height: var(--tap); font-size: 15px; color: var(--chalk); margin-top: 4px; }
+/* A note as tall as its text: a hidden copy in the same grid cell gives the height, also while the exercise is folded */
+.grow { display: grid; margin-top: 4px; }
+.grow > textarea, .grow::after { grid-area: 1 / 1; min-width: 0; margin: 0; font: inherit; overflow-wrap: anywhere; white-space: pre-wrap; padding: 10px 12px; }
+.grow > textarea { resize: none; overflow: hidden; }
+.grow::after { content: attr(data-v) " "; visibility: hidden; }
+.grow > .ex-note, .ex .grow::after { border: 0; border-bottom: 1px dashed var(--seam); border-radius: 0; padding: 11px 0; font-size: 16px; line-height: 1.35;
+  min-height: var(--tap); }
+.grow > .ex-note { background: transparent; color: var(--chalk); }
+/* Writing a note: the rest bar would sit on top of it. The countdown and its notification go on. */
+.typing:has(.grow > textarea:focus) .rest { display: none; }
 /* superset: exercises joined by a blue rail */
 .ex.ss { border-left: 3px solid var(--blue); padding-left: 12px; margin-left: -15px; }
 .ex.ss-joined { border-bottom-color: transparent; padding-bottom: 0; }

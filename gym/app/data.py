@@ -160,7 +160,7 @@ class ImportExercise(BaseModel):
     unilateral: bool = Field(False, description="Used only if the exercise has to be created")
     variants: list[str] = Field([], description="Stations; added to the exercise if missing")
     variant: str = Field("", description="Station this was done on (added to the exercise's stations if new)")
-    note: str = Field("", max_length=200, description="Note shown next time (machine settings and the like)")
+    note: str = Field("", max_length=500, description="Note shown next time (machine settings and the like)")
     sets: list[ExportSet] = Field(min_length=1)
 
 

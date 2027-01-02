@@ -260,6 +260,19 @@ def main():
             curl.locator(".ex-note").fill("Seat 3")
             curl.locator(".ex-note").blur()
             shot("superset")
+            # A long note is readable whole while writing and afterwards; the return key finishes it
+            note, long = curl.locator(".ex-note"), "Only 12 on sets 4 and 5. Seat 3, narrow grip, slow on the way down. " * 3
+            one_line = note.bounding_box()["height"]
+            note.fill(long)
+            whole = "(n) => n.scrollHeight <= n.clientHeight + 1 && n.scrollWidth <= n.clientWidth + 1"
+            assert note.evaluate(whole) and note.bounding_box()["height"] > 3 * one_line / 2, "the note is cut"
+            note.press("Enter")
+            expect(note).not_to_be_focused()
+            page.reload()
+            expect(note).to_have_value(long.strip())
+            assert note.evaluate(whole), "the saved note is cut"
+            note.scroll_into_view_if_needed()
+            shot("note")
             page.once("dialog", lambda d: d.accept())
             page.get_by_role("button", name="Discard workout").click()
             expect(page.get_by_role("button", name="Start empty workout")).to_be_visible()
