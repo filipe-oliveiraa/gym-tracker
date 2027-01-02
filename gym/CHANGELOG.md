@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.0
+### Features
+- Notes grow with their text, so you can always read them whole
+
 ## 0.37.0
 ### Features
 - The amount screen says what your portion has, calories and macros
